@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Privacy: never commit people's faces, recordings or consent logs
+snapshots/
+data/videos/**/*.mp4
+data/manifest.csv
+data/consent_log.csv
+data/processed/
+
+# Generated at runtime
+assets/*.wav
+assets/music/*
+!assets/music/.gitkeep
+models/movement_classifier.*
+models/training_report.md
+models/detector_evaluation.json
+
+# Earlier prototype: keep code, not its duplicate model weights or photos
+redlight_greenlight/**/*.pt
+redlight_greenlight/**/snapshots/
+redlight_greenlight/**/assets/
+
+# Downloaded YOLO weights other than the bundled one
+*.pt
+!models/yolov8s-pose.pt
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
