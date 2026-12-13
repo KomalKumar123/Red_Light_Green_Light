@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#111">
+<title>RLGL Remote</title>
+<style>
+  :root { --ink:#0e0e10; --asphalt:#18171a; --line:#2c2b2f; --fg:#f0f0ee; --dim:#8b8a90;
+          --yellow:#ffd400; --red:#e6282a; --green:#14cd5f; --amber:#ffaf00; --blue:#3ca0e6;
+          --cond: Bahnschrift, "sans-serif-condensed", "Roboto Condensed", "Avenir Next Condensed", "Arial Narrow", sans-serif; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--ink); color:var(--fg); font:16px/1.3 var(--cond); font-stretch:condensed;
+         padding:0 0 48px; user-select:none; }
+  .wrap { padding:0 14px; }
+  h2 { font-size:13px; letter-spacing:.14em; color:var(--yellow); margin:22px 0 8px; font-weight:700;
+       border-bottom:1px solid var(--line); padding-bottom:6px; }
+  button { font:inherit; font-size:17px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; color:var(--fg);
+           background:var(--asphalt); border:2px solid var(--line); border-radius:3px; padding:13px 6px;
+           touch-action:manipulation; }
+  button:active { background:#25242a; }
+  button.on { background:var(--yellow); border-color:var(--yellow); color:var(--ink); }
+  .row { display:grid; gap:6px; grid-template-columns:repeat(var(--n,2),1fr); margin-bottom:6px; }
+
+  /* top bar: the signal is the main control */
+  header { background:var(--asphalt); border-bottom:4px solid var(--yellow); padding:14px 14px 12px; }
+  header.s-red { border-color:var(--red); } header.s-green { border-color:var(--green); }
+  .housing { display:flex; gap:10px; background:#0a0a0a; border:5px solid var(--yellow); padding:10px; }
+  .lamp { flex:1; aspect-ratio:1; border-radius:50%; border:3px solid #2a2a2a; padding:0; position:relative; }
+  .lamp span { position:absolute; left:0; right:0; bottom:-30px; font-size:13px; letter-spacing:.12em; color:var(--dim); }
+  #lampRed { background:#2a1112; } #lampAmber { background:#2a2110; } #lampGreen { background:#0f2618; }
+  #lampRed.lit { background:radial-gradient(circle at 35% 35%, #ff8a80, var(--red) 60%); }
+  #lampAmber.lit { background:radial-gradient(circle at 35% 35%, #ffe08a, var(--amber) 60%); }
+  #lampGreen.lit { background:radial-gradient(circle at 35% 35%, #9dffc0, var(--green) 60%); }
+  #lampAmber.blink { animation:blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { background:#2a2110; } }
+  .hint { margin-top:10px; color:var(--dim); font-size:14px; text-align:center; letter-spacing:.04em; }
+  #phase { font-size:44px; font-weight:700; line-height:1; margin-top:14px; letter-spacing:.01em; }
+  #sub { color:var(--dim); font-size:15px; margin-top:4px; }
+  #conn { float:right; font-size:12px; color:var(--dim); letter-spacing:.1em; margin-top:22px; }
+  #startBig { display:none; width:100%; margin-top:12px; background:var(--green); border-color:var(--green); color:var(--ink);
+              font-size:26px; padding:18px; }
+  #msg { min-height:0; }
+  #msg:not(:empty) { background:var(--yellow); color:var(--ink); font-weight:700; padding:10px 14px; font-size:16px; }
+
+  /* players as race bibs */
+  .player { display:grid; grid-template-columns:52px 1fr repeat(3,auto); gap:6px; align-items:center;
+            border-bottom:1px solid var(--line); padding:8px 0; }
+  .bib { width:52px; height:48px; background:#f0f0ee; color:var(--ink); border-top:8px solid var(--c);
+         font-size:30px; font-weight:700; text-align:center; line-height:40px; position:relative; }
+  .bib.out { background:#4a4a50; color:#bbb; border-top-color:var(--red); text-decoration:line-through; text-decoration-color:var(--red); }
+  .bib.flagged { border-top:8px solid transparent; border-image:repeating-linear-gradient(45deg,var(--yellow) 0 6px,var(--ink) 6px 12px) 8; }
+  .player .name { font-size:20px; font-weight:700; letter-spacing:.03em; }
+  .player small { display:block; color:var(--dim); font-size:13px; font-weight:400; letter-spacing:0; }
+  .player button { padding:10px 7px; font-size:13px; }
+  .st-alive { color:var(--fg) } .st-flagged { color:var(--yellow) } .st-out { color:var(--red) } .st-finished { color:var(--green) }
+
+  /* flag review: hazard frame */
+  #review { display:none; margin:14px 0 0; background:var(--asphalt); border:8px solid transparent;
+            border-image:repeating-linear-gradient(45deg,var(--yellow) 0 14px,var(--ink) 14px 28px) 8; padding:12px; }
+  #revTitle { font-size:30px; font-weight:700; color:var(--yellow); }
+  #review img { width:100%; max-height:42vh; object-fit:contain; background:#000; display:block; margin:8px 0; }
+  #review .row button { font-size:22px; padding:18px 6px; border:none; }
+  #yes { background:var(--red); color:#fff; } #no { background:var(--green); color:var(--ink); }
+
+  select { width:100%; font:inherit; font-size:18px; color:var(--fg); background:var(--asphalt); border:2px solid var(--line);
+           border-radius:3px; padding:12px; }
+  #login { display:flex; flex-direction:column; gap:14px; padding:22vh 22px 0; text-align:center; }
+  #login .t { font-size:40px; font-weight:700; line-height:1; }
+  #login input { font:inherit; font-size:48px; font-weight:700; text-align:center; letter-spacing:.35em; padding:10px;
+                 border-radius:3px; border:3px solid var(--yellow); background:var(--asphalt); color:var(--fg); }
+  #app { display:none; }
+</style>
+</head>
+<body>
+<div id="login">
+  <div class="t">RED LIGHT<br>GREEN LIGHT</div>
+  <div style="color:var(--dim)">PIN is on the game screen - press H on the laptop</div>
+  <input id="pin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="····">
+  <button id="go" class="on" style="font-size:22px">Connect</button>
+  <div id="err" style="color:var(--red)"></div>
+</div>
+
+<div id="app">
+  <header id="top">
+    <div class="housing">
+      <button class="lamp" id="lampRed" data-light="red" aria-label="Call red light"></button>
+      <button class="lamp" id="lampAmber" disabled aria-hidden="true"></button>
+      <button class="lamp" id="lampGreen" data-light="green" aria-label="Call green light"></button>
+    </div>
+    <div class="hint" id="hint">&nbsp;</div>
+    <span id="conn"></span>
+    <div id="phase">-</div>
+    <div id="sub"></div>
+    <button id="startBig" data-cmd="start">Start</button>
+  </header>
+  <div id="msg"></div>
+
+  <div class="wrap">
+  <div id="review">
+    <div id="revTitle">CHECK PLAYER</div>
+    <div id="revReason"></div>
+    <img id="revImg" alt="what the camera saw">
+    <div class="row"><button id="yes" data-cmd="confirm">Out</button><button id="no" data-cmd="forgive">Let off</button></div>
+  </div>
+
+  <h2>PLAYERS</h2>
+  <div id="players"><div style="color:var(--dim);padding:6px 0">No players yet. Get everyone in frame and press Start.</div></div>
+
+  <h2>WHO CALLS RED</h2>
+  <div class="row" style="--n:3" id="modes">
+    <button data-mode="manual">You</button><button data-mode="random">Random</button><button data-mode="smart">Smart</button>
+  </div>
+
+  <h2>HOW STRICT</h2>
+  <div class="row" style="--n:4" id="sens"></div>
+
+  <h2>MUSIC</h2>
+  <select id="tracks"></select>
+  <div class="row" style="--n:1;margin-top:6px"><button data-cmd="music">Next song</button></div>
+
+  <h2>GAME</h2>
+  <div class="row" style="--n:3">
+    <button data-cmd="start">Start</button><button data-cmd="end">End</button><button data-cmd="lobby">Lobby</button>
+  </div>
+  <div class="row" style="--n:2">
+    <button data-cmd="recalibrate">Recalibrate</button><button data-cmd="review" id="reviewBtn">Review</button>
+  </div>
+  <div class="row" style="--n:2"><button data-cmd="help">Keys on screen</button><button data-cmd="debug">Debug view</button></div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let PIN = new URLSearchParams(location.search).get("pin") || localStorage.getItem("rlgl_pin") || "";
+let last = null, evKey = null, fails = 0;
+
+async function api(path, body) {
+  const opt = { headers: { "X-Pin": PIN, "Content-Type": "application/json" } };
+  if (body) { opt.method = "POST"; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  if (r.status === 401) throw new Error("Wrong PIN");
+  if (r.status === 429) throw new Error("Too many wrong PINs - wait a minute");
+  if (!r.ok) throw new Error("Error " + r.status);
+  return r.json();
+}
+function send(cmd, extra = {}) {
+  vibrate(25);
+  api("/cmd", Object.assign({ cmd }, extra)).then(poll).catch(e => $("#msg").textContent = e.message);
+}
+
+async function login() {
+  PIN = $("#pin").value.trim() || PIN;
+  try {
+    await api("/state");
+    localStorage.setItem("rlgl_pin", PIN);
+    $("#login").style.display = "none"; $("#app").style.display = "block";
+    poll(); setInterval(poll, 500);
+  } catch (e) { $("#err").textContent = e.message; }
+}
+$("#go").onclick = login;
+$("#pin").addEventListener("keyup", e => { if (e.key === "Enter" || $("#pin").value.length === 4) login(); });
+if (PIN) { $("#pin").value = PIN; login(); }
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.light && last) {
+    const want = b.dataset.light, ph = last.phase;
+    if ((want === "red" && ph === "GREEN") || (want === "green" && ph === "RED")) send("toggle");
+    return;
+  }
+  if (b.dataset.cmd) send(b.dataset.cmd, b.dataset.pid ? { pid: +b.dataset.pid } : {});
+  if (b.dataset.mode) send("set_mode", { value: b.dataset.mode });
+  if (b.dataset.sens) send("set_sensitivity", { value: b.dataset.sens });
+});
+$("#tracks").onchange = e => send("set_track", { value: +e.target.value });
+
+const PHASE = {
+  LOBBY: ["Lobby", "Get everyone in frame"], CALIBRATE: ["Hold still", "Reading the camera..."],
+  COUNTDOWN: ["Get ready", "First call is green"], GREEN: ["Green light", "Players moving"],
+  RED: ["Red light", "Freeze - watching"], OVER: ["Game over", ""] };
+
+function vibrate(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} }
+
+async function poll() {
+  let s;
+  try { s = await api("/state"); fails = 0; $("#conn").textContent = "LIVE"; }
+  catch (e) { if (++fails > 3) $("#conn").textContent = "RECONNECTING"; return; }
+  last = s;
+  const [title, sub] = PHASE[s.phase] || [s.phase, ""];
+  $("#phase").textContent = title.toUpperCase();
+  $("#sub").textContent = `${sub}${sub ? " / " : ""}round ${s.round}`;
+  $("#top").className = s.phase === "RED" ? "s-red" : s.phase === "GREEN" ? "s-green" : "";
+  const lit = { RED: "Red", GREEN: "Green", CALIBRATE: "Amber", COUNTDOWN: "Amber", LOBBY: "Amber" }[s.phase];
+  ["Red", "Amber", "Green"].forEach(c => $("#lamp" + c).classList.toggle("lit", lit === c));
+  $("#lampAmber").classList.toggle("blink", s.phase === "LOBBY");
+  $("#hint").textContent = s.phase === "GREEN" ? "tap RED to call it" : s.phase === "RED" ? "tap GREEN to call it"
+                          : s.phase === "LOBBY" || s.phase === "OVER" ? "" : "wait...";
+  const sb = $("#startBig");
+  sb.style.display = (s.phase === "LOBBY" || s.phase === "OVER") ? "block" : "none";
+  sb.textContent = s.phase === "OVER" ? "New game" : s.start_in != null ? `Starting in ${Math.ceil(s.start_in)}` : `Start  (${s.in_view} in frame)`;
+  $("#msg").textContent = s.message || "";
+  $("#reviewBtn").textContent = "Review " + (s.review ? "on" : "off");
+  $("#reviewBtn").classList.toggle("on", s.review);
+  document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === s.mode));
+  const sens = $("#sens");
+  if (sens.childElementCount !== s.sensitivities.length)
+    sens.innerHTML = s.sensitivities.map(n => `<button data-sens="${n}">${n}</button>`).join("");
+  sens.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.sens === s.sensitivity));
+  const tr = $("#tracks");
+  if (tr.dataset.list !== s.tracks.join("|")) {
+    tr.innerHTML = s.tracks.map((t, i) => `<option value="${i}">${t.replace(/_/g, " ")}</option>`).join("");
+    tr.dataset.list = s.tracks.join("|");
+  }
+  if (document.activeElement !== tr) tr.value = s.track_i;
+  const pl = $("#players");
+  if (s.players.length) pl.innerHTML = s.players.map(p => {
+    const word = { alive: "In", flagged: "Check", out: "Out", finished: "Safe" }[p.status];
+    return `<div class="player">
+      <div class="bib ${p.status}" style="--c:${p.color}">${p.pid}</div>
+      <div><span class="name st-${p.status}">${word.toUpperCase()}</span>${p.visible || p.status === "out" ? "" : " <small style='display:inline'>not seen</small>"}
+        <small>${p.reason ? esc(p.reason) : p.survived + " red survived"}</small></div>
+      <button data-cmd="eliminate" data-pid="${p.pid}">Out</button>
+      <button data-cmd="revive" data-pid="${p.pid}">Back in</button>
+      <button data-cmd="finish" data-pid="${p.pid}">Safe</button>
+    </div>`; }).join("");
+  const rv = $("#review");
+  if (s.pending) {
+    rv.style.display = "block";
+    $("#revTitle").textContent = `CHECK PLAYER ${s.pending.pid}`;
+    $("#revReason").textContent = s.pending.reason;
+    if (evKey !== s.pending.key) {
+      evKey = s.pending.key;
+      fetch("/evidence.jpg", { headers: { "X-Pin": PIN } }).then(r => r.ok ? r.blob() : null)
+        .then(b => { if (b) $("#revImg").src = URL.createObjectURL(b); });
+      vibrate([80, 60, 80]);
+    }
+  } else { rv.style.display = "none"; evKey = null; }
+}
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+</script>
+</body>
+</html>

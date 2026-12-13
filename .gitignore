@@ -33,3 +33,7 @@ redlight_greenlight/**/assets/
 Thumbs.db
 .vscode/
 .idea/
+
+# Generated audio (built-in tracks, spoken callouts)
+assets/builtin/
+assets/voice/

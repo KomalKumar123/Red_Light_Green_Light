@@ -2,6 +2,7 @@
 import random
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -15,7 +16,6 @@ from .pose import draw_skeleton, torso_px
 LOBBY, CALIBRATE, COUNTDOWN, GREEN, RED, OVER = (
     "LOBBY", "CALIBRATE", "COUNTDOWN", "GREEN", "RED", "OVER")
 ALIVE, FLAGGED, OUT, FINISHED = "alive", "flagged", "out", "finished"
-PANEL_W = 400
 
 
 @dataclass
@@ -57,7 +57,10 @@ class Game:
         self.lobby_people = []
         self.selected = None
         self.debug = False
-        self.show_help = True
+        self.show_help = True             # big controls card; S closes it
+        self.show_panel = False           # TAB: details panel
+        self.remote_url = ""             # phone remote, set by play.py
+        self.remote_pin = ""
         self.next_switch = 0.0
         self.red_start = 0.0
         self.round = 0
@@ -108,13 +111,14 @@ class Game:
             self.set_phase(CALIBRATE)
         else:
             self.set_phase(COUNTDOWN)
-            self.audio.sfx("beep")
+            self.audio.sfx("ready", "beep")
 
     def go_green(self):
         self.set_phase(GREEN)
         if self.round == 0:
             self.game_start = time.perf_counter()
         self.audio.sfx("green")
+        self.audio.set_speed(min(1.4, 1.0 + getattr(self.a, "speedup", 0.0) * self.round))
         self.audio.music(True)
         self._schedule()
 
@@ -231,7 +235,7 @@ class Game:
                 self.say(f"Calibrated: camera noise {cr['camera_noise']:.2f}, "
                          f"pose jitter {np.median(list(jit.values())) if jit else 0:.1f} cm")
                 self.set_phase(COUNTDOWN)
-                self.audio.sfx("beep")
+                self.audio.sfx("ready", "beep")
         elif self.phase == COUNTDOWN:
             if self.elapsed() >= 3.0:
                 self.go_green()
@@ -307,14 +311,14 @@ class Game:
         p.evidence_path = self._save_evidence(p, frame, r)
         if self.review:
             p.status = FLAGGED
-            self.audio.sfx("beep")
+            self.audio.sfx(f"flag_{p.pid}", "beep")
             self.say(f"P{p.pid} flagged: {detail} - Y confirm / N forgive")
         else:
             self._eliminate(p)
 
     def _eliminate(self, p):
         p.status = OUT
-        self.audio.sfx("out")
+        self.audio.sfx(f"out_{p.pid}", "out")
         self.say(f"P{p.pid} is OUT - {p.reason}")
 
     def _save_evidence(self, p, frame, r):
@@ -343,6 +347,7 @@ class Game:
         if key == 27 or ch == "q":
             return False
         if ch == "s":
+            self.show_help = False
             if self.phase == LOBBY and self.a.start_delay > 0:
                 self.start_at = time.perf_counter() + self.a.start_delay
                 self.say(f"Get into position: starting in {self.a.start_delay:.0f}s")
@@ -360,7 +365,7 @@ class Game:
         elif ch == "m":
             self.audio.next_track()
             self.say(f"Music: {self.audio.track_name}")
-        elif ch in "[]":
+        elif ch and ch in "[]":
             self.sens_i = max(0, min(len(PRESETS) - 1, self.sens_i + (1 if ch == "]" else -1)))
             self.judge.sens = self.sens
             self.say(f"Sensitivity: {self.sens.name.upper()}")
@@ -371,6 +376,8 @@ class Game:
             self.debug = not self.debug
         elif ch == "h":
             self.show_help = not self.show_help
+        elif key == 9:                       # TAB
+            self.show_panel = not self.show_panel
         elif ch == "l":
             self.to_lobby()
         elif ch == "c" and self.phase in (GREEN, COUNTDOWN):
@@ -385,8 +392,8 @@ class Game:
         elif ch == "n":
             p = self.pending_review()
             if p:
-                p.status = ALIVE
-                self.say(f"P{p.pid} forgiven")
+                p.status, p.reason = ALIVE, ""
+                self.say(f"P{p.pid} let off")
         elif ch.isdigit() and ch != "0":
             pid = int(ch)
             self.selected = pid if pid in self.players and self.selected != pid else None
@@ -404,163 +411,321 @@ class Game:
             self.say(f"P{p.pid} reached the finish line!")
         return True
 
+    @property
+    def remote_info(self):
+        return f"{self.remote_url}   PIN {self.remote_pin}" if self.remote_url else ""
+
+    # ------------------------------------------------------------ shared actions
+    COMMANDS = {"start": "s", "toggle": " ", "mode": "a", "music": "m", "sens_down": "[",
+                "sens_up": "]", "review": "r", "confirm": "y", "forgive": "n", "debug": "d",
+                "end": "g", "lobby": "l", "recalibrate": "c", "help": "h"}
+    PLAYER_COMMANDS = {"eliminate": "e", "revive": "v", "finish": "f"}
+
+    def command(self, cmd, pid=None, value=None):
+        """One entry point for keyboard-equivalent actions (used by the phone
+        remote). Returns False only for an unknown command."""
+        if cmd == "set_mode" and value in ("manual", "random", "smart"):
+            self.mode = value
+            self._schedule()
+            self.say(f"Stop caller: {self.mode.upper()}")
+            return True
+        if cmd == "set_sensitivity" and value in [p.name for p in PRESETS]:
+            self.sens_i = [p.name for p in PRESETS].index(value)
+            self.judge.sens = self.sens
+            self.say(f"Sensitivity: {self.sens.name.upper()}")
+            return True
+        if cmd == "set_track" and isinstance(value, int) and 0 <= value < len(self.audio.tracks):
+            self.audio.play_track(value)
+            self.say(f"Music: {self.audio.track_name}")
+            return True
+        if cmd in self.PLAYER_COMMANDS and pid in self.players:
+            prev, self.selected = self.selected, pid
+            self.handle_key(ord(self.PLAYER_COMMANDS[cmd]))
+            self.selected = prev
+            return True
+        if cmd in self.COMMANDS:
+            self.handle_key(ord(self.COMMANDS[cmd]))
+            return True
+        return False
+
+    def state(self):
+        """Snapshot for the phone remote (JSON-serialisable)."""
+        now = time.perf_counter()
+        pend = self.pending_review()
+        bgr = lambda c: "#%02x%02x%02x" % (c[2], c[1], c[0])
+        return {
+            "phase": self.phase, "mode": self.mode, "sensitivity": self.sens.name,
+            "sensitivities": [p.name for p in PRESETS], "review": self.review,
+            "round": self.round, "music": self.audio.track_name,
+            "tracks": self.audio.track_names, "track_i": self.audio.track_i,
+            "message": self.message if now - self.message_t < 4 else "",
+            "fps": round(self.fps), "pose_fps": round(self.pose_fps),
+            "in_view": len(self.lobby_people),
+            "start_in": None if self.start_at is None else max(0.0, round(self.start_at - now, 1)),
+            "players": [{"pid": p.pid, "status": p.status, "reason": p.reason,
+                         "score": round(float(p.result.score), 2), "visible": p.person is not None,
+                         "color": bgr(p.color), "survived": p.reds_survived}
+                        for p in self.players.values()],
+            "pending": None if pend is None else {"pid": pend.pid, "reason": pend.reason,
+                                                  "key": f"{pend.pid}-{Path(pend.evidence_path).name}"},
+        }
+
+    def evidence_jpeg(self):
+        pend = self.pending_review()
+        if pend is None or pend.evidence is None:
+            return None
+        ok, buf = cv2.imencode(".jpg", pend.evidence, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        return buf.tobytes() if ok else None
+
     # ------------------------------------------------------------ drawing
+    BANNER_H = 96
+    STRIP_H = 72
+    STATE = {ALIVE: "ok", FLAGGED: "flagged", OUT: "out", FINISHED: "finished"}
+
     def draw(self, frame):
-        h, w = frame.shape[:2]
+        """Camera fills the canvas (16:9, so fullscreen has no black bars);
+        everything else is drawn on top, signage style."""
+        h0, w0 = frame.shape[:2]
+        self._vs = vs = 1280.0 / w0 if w0 < 1280 else 1.0
+        view = cv2.resize(frame, (int(w0 * vs), int(h0 * vs))) if vs != 1.0 else frame.copy()
+        h, w = view.shape[:2]
         txt = ui.Text()
-        view = frame.copy()
         if self.phase == LOBBY:
             for q in self.lobby_people:
-                draw_skeleton(view, q.kpts, q.conf, ui.WHITE, 2)
-                x1, y1, x2, y2 = q.box.astype(int)
-                cv2.rectangle(view, (x1, y1), (x2, y2), ui.WHITE, 1)
+                draw_skeleton(view, q.kpts * vs, q.conf, ui.WHITE, 2)
+                ui.corners(view, q.box * vs, ui.WHITE, 2)
         else:
             for p in self.players.values():
                 self._draw_player(view, txt, p)
         if self.phase == RED:
-            cv2.rectangle(view, (0, 0), (w - 1, h - 1), ui.RED, 10)
+            cv2.rectangle(view, (0, 0), (w - 1, h - 1), ui.RED, 14)
+        elif self.phase == GREEN:
+            cv2.rectangle(view, (0, 0), (w - 1, h - 1), ui.GREEN, 6)
         self._draw_banner(view, txt)
-        panel = np.full((h, PANEL_W, 3), ui.PANEL_BG, np.uint8)
-        self._draw_panel(panel, txt, w)
-        canvas = np.hstack([view, panel])
-        return txt.render(canvas)
+        if self.players:
+            self._draw_strip(view, txt)
+        if self.show_panel:
+            self._draw_panel(view, txt)
+        pend = self.pending_review()
+        if pend is not None and pend.evidence is not None:
+            self._draw_review(view, txt, pend)
+        self._draw_toast(view, txt)
+        if self.show_help:
+            self._draw_help(view, txt)
+        return txt.render(view)
 
     def _draw_player(self, img, txt, p):
+        vs = self._vs
         box = p.person.box if p.person is not None else p.last_box
         if box is None:
             return
-        x1, y1, x2, y2 = box.astype(int)
-        col = {ALIVE: p.color, FLAGGED: ui.AMBER, OUT: ui.RED, FINISHED: ui.GREEN}[p.status]
+        x1, y1, x2, y2 = (box * vs).astype(int)
+        col = {ALIVE: p.color, FLAGGED: ui.YELLOW, OUT: ui.RED, FINISHED: ui.GREEN}[p.status]
         if p.person is None:
             col = ui.DIM
         if self.debug and self.phase == RED and p.result.moving_mask is not None:
-            rx0, ry0, rx1, ry1 = p.result.roi
+            rx0, ry0, rx1, ry1 = (np.array(p.result.roi) * vs).astype(int)
             sub = img[ry0:ry1, rx0:rx1]
-            if sub.shape[:2] == p.result.moving_mask.shape:
-                sub[p.result.moving_mask > 0] = (0, 0, 255)
-                cnts, _ = cv2.findContours(p.result.body_mask, cv2.RETR_EXTERNAL,
-                                           cv2.CHAIN_APPROX_SIMPLE)
+            if sub.size:
+                mm = cv2.resize(p.result.moving_mask, (sub.shape[1], sub.shape[0]),
+                                interpolation=cv2.INTER_NEAREST)
+                bm = cv2.resize(p.result.body_mask, (sub.shape[1], sub.shape[0]),
+                                interpolation=cv2.INTER_NEAREST)
+                sub[mm > 0] = (0, 0, 255)
+                cnts, _ = cv2.findContours(bm, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 cv2.drawContours(sub, cnts, -1, (255, 255, 0), 1)
         if p.person is not None and p.status != OUT:
-            draw_skeleton(img, p.person.kpts, p.person.conf, col, 2)
-        thick = 4 if self.selected == p.pid else 2
-        cv2.rectangle(img, (x1, y1), (x2, y2), col, thick, cv2.LINE_AA)
+            draw_skeleton(img, p.person.kpts * vs, p.person.conf, col, 2)
+        ui.corners(img, (x1, y1, x2, y2), col, 5 if self.selected == p.pid else 3)
+        if self.selected == p.pid:
+            cv2.rectangle(img, (x1, y1), (x2, y2), col, 1)
         if p.status == OUT:
-            cv2.line(img, (x1, y1), (x2, y2), ui.RED, 3, cv2.LINE_AA)
-            cv2.line(img, (x2, y1), (x1, y2), ui.RED, 3, cv2.LINE_AA)
-        tag = f"P{p.pid}"
-        if p.status != ALIVE:
-            tag += f"  {p.status.upper()}"
+            cv2.line(img, (x1, y1), (x2, y2), ui.RED, 4, cv2.LINE_AA)
+            cv2.line(img, (x2, y1), (x1, y2), ui.RED, 4, cv2.LINE_AA)
+        by = max(self.BANNER_H + 6, y1 - 58)
+        ui.bib(img, txt, x1, by, p.pid, p.color, state=self.STATE[p.status])
+        label = {FLAGGED: "CHECK", OUT: "OUT", FINISHED: "SAFE"}.get(p.status, "")
         if p.ml_label:
-            tag += f"  [{p.ml_label}]"
-        tw, th = txt.size(tag, 22, "bold")
-        ty = max(0, y1 - 34)
-        ui.rounded_rect(img, (x1, ty), (x1 + tw + 16, ty + 30), col, 8)
-        txt.add(tag, (x1 + 8, ty + 3), 22, (20, 20, 20), "bold")
+            label = (label + "  " if label else "") + p.ml_label
+        if label:
+            lw, _ = txt.size(label, 22, "display")
+            cv2.rectangle(img, (x1 + 58, by + 14), (x1 + 58 + lw + 16, by + 44), ui.INK, -1)
+            txt.add(label, (x1 + 66 + lw // 2, by + 29), 22, col, "display", "mm")
         if self.phase == RED and p.status == ALIVE:
-            ui.meter(img, x1, y2 + 8, max(80, x2 - x1), 12, p.result.score)
+            my = min(y2 + 10, img.shape[0] - self.STRIP_H - 20)
+            ui.meter(img, x1, my, max(100, x2 - x1), 12, p.result.score)
+
+    def _phase_text(self):
+        """(title, subtitle, lit lamp, blink)."""
+        now = time.perf_counter()
+        blink = int(now * 2) % 2 == 0
+        if self.phase == LOBBY:
+            n = len(self.lobby_people)
+            if self.start_at is not None:
+                return (f"GET IN POSITION  {max(0, self.start_at - now):.0f}",
+                        "Step back until your whole body is in the frame", "amber", blink)
+            return ("LOBBY", f"{n} {'person' if n == 1 else 'people'} in frame  /  S to start",
+                    "amber", blink)
+        if self.phase == CALIBRATE:
+            left = max(0, self.a.calibrate - self.elapsed())
+            return "HOLD STILL", f"Reading the camera and your bodies  {left:0.1f}s", "amber", False
+        if self.phase == COUNTDOWN:
+            return f"GET READY  {max(1, 3 - int(self.elapsed()))}", "First call is GREEN", "amber", False
+        if self.phase == GREEN:
+            return "GREEN LIGHT", "Move", "green", False
+        if self.phase == RED:
+            judging = now - self.red_start >= self.sens.grace
+            sub = "Freeze. Watching for movement" if judging else "Stop..."
+            if judging and not self.judge.scene_ok:
+                sub = "Camera or lights changed - re-locking"
+            return "RED LIGHT", sub, "red", False
+        return "GAME OVER", "S for a new game", None, False
 
     def _draw_banner(self, img, txt):
         h, w = img.shape[:2]
-        now = time.perf_counter()
-        title, sub, col = "", "", ui.DIM
-        if self.phase == LOBBY:
-            n = len(self.lobby_people)
-            title, col = "LOBBY", (90, 90, 90)
-            sub = f"{n} {'person' if n == 1 else 'people'} in view - press S to register players"
-            if self.start_at is not None:
-                title, col = f"GET IN POSITION  {max(0, self.start_at - now):.0f}", ui.AMBER
-                sub = "Step back so your whole body is visible"
-        elif self.phase == CALIBRATE:
-            left = max(0, self.a.calibrate - self.elapsed())
-            title, col = "STAND STILL", ui.BLUE
-            sub = f"Calibrating to your camera and bodies... {left:0.1f}s"
-        elif self.phase == COUNTDOWN:
-            title, col = f"GET READY  {max(1, 3 - int(self.elapsed()))}", ui.AMBER
-            sub = "Game starts on GREEN LIGHT"
-        elif self.phase == GREEN:
-            title, col, sub = "GREEN LIGHT", ui.GREEN, "Move!"
-        elif self.phase == RED:
-            judging = now - self.red_start >= self.sens.grace
-            title, col = "RED LIGHT", ui.RED
-            sub = "FREEZE!" if judging else "stop..."
-            if judging and not self.judge.scene_ok:
-                sub = "scene changed (camera/light) - re-locking"
-        elif self.phase == OVER:
-            title, col = "GAME OVER", (90, 90, 90)
-            sub = "Press S for a new game"
-        ui.blend_rect(img, (0, 0), (w, 86), (15, 15, 15), 0.55)
-        cv2.circle(img, (48, 43), 28, col, -1, cv2.LINE_AA)
-        cv2.circle(img, (48, 43), 28, ui.WHITE, 2, cv2.LINE_AA)
-        txt.add(title, (92, 8), 42, ui.WHITE, "bold")
-        txt.add(sub, (94, 56), 20, ui.GREY)
-        if self.message and now - self.message_t < 4:
-            mw, _ = txt.size(self.message, 22, "bold")
-            ui.blend_rect(img, (w // 2 - mw // 2 - 16, h - 64), (w // 2 + mw // 2 + 16, h - 24),
-                          (20, 20, 20), 0.75)
-            txt.add(self.message, (w // 2, h - 44), 22, ui.WHITE, "bold", "mm")
+        title, sub, lit, blink = self._phase_text()
+        ui.blend_rect(img, (0, 0), (w, self.BANNER_H), ui.INK, 0.78)
+        stripe = {"red": ui.RED, "green": ui.GREEN}.get(lit, ui.YELLOW)
+        cv2.rectangle(img, (0, self.BANNER_H - 4), (w, self.BANNER_H), stripe, -1)
+        sw = ui.signal(img, 22, 18, lit, lamp=20, blink=blink)
+        tx = 22 + sw + 18
+        txt.add(title, (tx, 6), 56, ui.WHITE, "display")
+        txt.add(sub, (tx + 2, 62), 21, ui.GREY)
+        # spec plate, top right
+        items = [("CALLER", self.mode.upper()), ("LEVEL", self.sens.name.upper()), ("ROUND", str(self.round))]
+        x = w - 22
+        for label, val in reversed(items):
+            vw, _ = txt.size(val, 26, "display")
+            lw, _ = txt.size(label, 14, "bold")
+            cw = max(vw, lw)
+            txt.add(val, (x, 30), 26, ui.WHITE, "display", "ra")
+            txt.add(label, (x, 12), 14, ui.DIM, "bold", "ra")
+            x -= cw + 26
+        music = self.audio.track_name.replace("_", " ") if self.audio.track_name else ""
+        foot = (f"MUSIC  {music[:24]}" if music else "") + f"    {self.fps:.0f} / {self.pose_fps:.0f} FPS"
+        txt.add(foot.upper(), (w - 22 - 46 - 70, 66), 15, ui.DIM, "bold", "ra")
+        kx = w - 22 - 34 - 70
+        kw = ui.keycap(img, txt, kx, 58, "H", 18)
+        txt.add("CLOSE" if self.show_help else "KEYS", (kx + kw + 8, 62), 18, ui.YELLOW, "display")
 
-    def _draw_panel(self, pan, txt, view_w):
-        x0 = view_w + 20
-        y = 18
-        txt.add("RED LIGHT / GREEN LIGHT", (x0, y), 20, ui.WHITE, "bold")
-        y += 28
-        txt.add("GITAM Shore Fest", (x0, y), 16, ui.GREY)
+    def _draw_strip(self, img, txt):
+        h, w = img.shape[:2]
+        y0 = h - self.STRIP_H
+        ui.blend_rect(img, (0, y0), (w, h), ui.INK, 0.78)
+        ps = list(self.players.values())
+        cw = min(250, (w - 20) // max(1, len(ps)))
+        for i, p in enumerate(ps):
+            x = 14 + i * cw
+            ui.bib(img, txt, x, y0 + 9, p.pid, p.color, w=50, h=54, state=self.STATE[p.status])
+            scol = {ALIVE: ui.WHITE, FLAGGED: ui.YELLOW, OUT: ui.RED, FINISHED: ui.GREEN}[p.status]
+            word = {ALIVE: "IN", FLAGGED: "CHECK", OUT: "OUT", FINISHED: "SAFE"}[p.status]
+            if p.person is None and p.in_play:
+                word, scol = "LOST", ui.DIM
+            txt.add(word, (x + 62, y0 + 10), 26, scol, "display")
+            if p.status == ALIVE and self.phase == RED:
+                ui.meter(img, x + 62, y0 + 46, cw - 84, 10, p.result.score)
+            else:
+                txt.add(f"{p.reds_survived} red survived", (x + 62, y0 + 42), 15, ui.GREY)
+            if self.selected == p.pid:
+                cv2.rectangle(img, (x - 6, y0 + 4), (x + cw - 14, h - 4), ui.YELLOW, 2)
+
+    def _draw_toast(self, img, txt):
+        if not self.message or time.perf_counter() - self.message_t >= 4:
+            return
+        h, w = img.shape[:2]
+        y = h - (self.STRIP_H if self.players else 0) - 44
+        mw, _ = txt.size(self.message, 24, "bold")
+        cv2.rectangle(img, (w // 2 - mw // 2 - 18, y - 22), (w // 2 + mw // 2 + 18, y + 22), ui.YELLOW, -1)
+        txt.add(self.message, (w // 2, y), 24, ui.INK, "bold", "mm")
+
+    def _draw_review(self, img, txt, pend):
+        h, w = img.shape[:2]
+        cw = 360
+        x0, y0 = w - cw - 18 - (400 if self.show_panel else 0), self.BANNER_H + 16
+        ev = pend.evidence
+        sc = min((cw - 24) / ev.shape[1], 250 / ev.shape[0])
+        ev = cv2.resize(ev, (max(1, int(ev.shape[1] * sc)), max(1, int(ev.shape[0] * sc))))
+        ch = 64 + ev.shape[0] + 96
+        cv2.rectangle(img, (x0, y0), (x0 + cw, y0 + ch), ui.INK, -1)
+        ui.hazard(img, (x0, y0), (x0 + cw, y0 + 12))
+        ui.hazard(img, (x0, y0 + ch - 6), (x0 + cw, y0 + ch))
+        txt.add(f"CHECK PLAYER {pend.pid}", (x0 + 14, y0 + 20), 30, ui.YELLOW, "display")
+        ex = x0 + (cw - ev.shape[1]) // 2
+        img[y0 + 60:y0 + 60 + ev.shape[0], ex:ex + ev.shape[1]] = ev
+        yy = y0 + 66 + ev.shape[0]
+        txt.add(pend.reason[:40], (x0 + 14, yy), 19, ui.WHITE)
+        kw = ui.keycap(img, txt, x0 + 14, yy + 32, "Y", 22, ui.WHITE, ui.RED)
+        txt.add("OUT", (x0 + 14 + kw + 10, yy + 36), 24, ui.WHITE, "display")
+        kw = ui.keycap(img, txt, x0 + 170, yy + 32, "N", 22, ui.INK, ui.GREEN)
+        txt.add("LET OFF", (x0 + 170 + kw + 10, yy + 36), 24, ui.WHITE, "display")
+
+    HELP = [
+        ("GAME", [("S", "Start / new game"), ("SPACE", "Red / green"), ("A", "Caller: manual, random, smart"),
+                  ("C", "Recalibrate"), ("G", "End game"), ("L", "Back to lobby")]),
+        ("JUDGING", [("Y", "Flag: out"), ("N", "Flag: let off"), ("1-9", "Pick a player"),
+                     ("E V F", "Out / revive / safe"), ("[  ]", "Level down / up"), ("R", "Review on / off")]),
+        ("SCREEN", [("M", "Next song"), ("W", "Fullscreen"), ("TAB", "Details"), ("D", "Debug view"),
+                    ("H", "Hide keys"), ("Q", "Quit")]),
+    ]
+
+    def _draw_help(self, img, txt):
+        h, w = img.shape[:2]
+        cw = 1120
+        chh = 430 + (78 if self.remote_url else 0)
+        x0, y0 = (w - cw) // 2, max(self.BANNER_H + 12, (h - chh) // 2)
+        ui.blend_rect(img, (x0, y0), (x0 + cw, y0 + chh), ui.INK, 0.93)
+        cv2.rectangle(img, (x0, y0), (x0 + cw, y0 + 6), ui.YELLOW, -1)
+        txt.add("OPERATOR KEYS", (x0 + 28, y0 + 22), 34, ui.WHITE, "display")
+        txt.add("press H to hide", (x0 + cw - 28, y0 + 34), 18, ui.DIM, "regular", "ra")
+        colw = (cw - 56) // 3
+        for c, (head, rows) in enumerate(self.HELP):
+            cx = x0 + 28 + c * colw
+            y = y0 + 84
+            txt.add(head, (cx, y), 16, ui.YELLOW, "bold")
+            cv2.line(img, (cx, y + 24), (cx + colw - 30, y + 24), (60, 60, 60), 1)
+            y += 38
+            for key, label in rows:
+                ui.keycap(img, txt, cx, y, key, 20)
+                txt.add(label, (cx + 92, y + 5), 21, ui.WHITE)
+                y += 44
+        if self.remote_url:
+            yb = y0 + chh - 74
+            cv2.line(img, (x0 + 28, yb - 10), (x0 + cw - 28, yb - 10), (60, 60, 60), 1)
+            txt.add("PHONE REMOTE", (x0 + 28, yb + 4), 16, ui.YELLOW, "bold")
+            txt.add("same Wi-Fi, open in the browser:", (x0 + 28, yb + 30), 18, ui.GREY)
+            txt.add(self.remote_url.replace("http://", ""), (x0 + 300, yb + 6), 40, ui.WHITE, "display")
+            txt.add("PIN", (x0 + cw - 210, yb + 4), 16, ui.YELLOW, "bold")
+            txt.add(self.remote_pin, (x0 + cw - 210, yb + 18), 44, ui.WHITE, "display")
+
+    def _draw_panel(self, img, txt):
+        h, w = img.shape[:2]
+        pw = 400
+        x0, y0, y1 = w - pw, self.BANNER_H, h - (self.STRIP_H if self.players else 0)
+        ui.blend_rect(img, (x0, y0), (w, y1), ui.INK, 0.9)
+        cv2.line(img, (x0, y0), (x0, y1), ui.YELLOW, 3)
+        x, y = x0 + 22, y0 + 16
+        txt.add("DETAILS", (x, y), 16, ui.YELLOW, "bold")
         y += 30
-        info = [("Stop caller", self.mode.upper()),
-                ("Music", (self.audio.track_name or "-")[:18]),
-                ("Sensitivity", self.sens.name.upper()),
-                ("Review", "ON" if self.review else "OFF"),
-                ("Round", str(self.round)),
-                ("FPS cam/pose", f"{self.fps:.0f} / {self.pose_fps:.0f}")]
+        info = [("Caller", self.mode), ("Level", self.sens.name), ("Review", "on" if self.review else "off"),
+                ("Round", str(self.round)), ("Music", (self.audio.track_name or "-").replace("_", " ")[:22]),
+                ("Camera / pose", f"{self.fps:.0f} / {self.pose_fps:.0f} fps")]
         if self.a.time_limit and self.phase in (GREEN, RED):
             left = max(0, self.a.time_limit - (time.perf_counter() - self.game_start))
             info.append(("Time left", f"{int(left // 60)}:{int(left % 60):02d}"))
+        if self.calib_report:
+            info.append(("Camera noise", f"{self.calib_report['camera_noise']:.2f}"))
+        if self.remote_url:
+            info.append(("Phone", self.remote_url.replace("http://", "")))
+            info.append(("Phone PIN", self.remote_pin))
         for k, v in info:
-            txt.add(k, (x0, y), 17, ui.GREY)
-            txt.add(v, (x0 + 140, y), 17, ui.WHITE, "bold")
-            y += 24
-        y += 10
-        rows = list(self.players.values())
-        for p in rows:
-            if y > pan.shape[0] - 250:
+            txt.add(k, (x, y), 19, ui.GREY)
+            txt.add(v, (x + 150, y), 19, ui.WHITE, "bold")
+            y += 29
+        y += 14
+        for p in self.players.values():
+            if y > y1 - 40:
                 break
-            px0 = 12
-            ui.rounded_rect(pan, (px0, y), (PANEL_W - 12, y + 46), ui.CARD_BG, 8)
-            if self.selected == p.pid:
-                ui.rounded_rect(pan, (px0, y), (PANEL_W - 12, y + 46), ui.WHITE, 8, 2)
-            cv2.circle(pan, (px0 + 22, y + 23), 10, p.color, -1, cv2.LINE_AA)
-            txt.add(f"P{p.pid}", (x0 + 30, y + 6), 20, ui.WHITE, "bold")
-            scol = {ALIVE: ui.GREEN, FLAGGED: ui.AMBER, OUT: ui.RED, FINISHED: ui.BLUE}[p.status]
-            txt.add(p.status.upper(), (x0 + 80, y + 7), 17, scol, "bold")
-            if p.status == ALIVE and self.phase == RED:
-                ui.meter(pan, 230, y + 17, 140, 12, p.result.score)
-            elif p.reason and p.status != ALIVE:
-                txt.add(p.reason[:30], (x0 + 80, y + 27), 13, ui.GREY)
-            else:
-                txt.add(f"survived {p.reds_survived} red", (x0 + 200, y + 9), 14, ui.GREY)
-            y += 52
-        pend = self.pending_review()
-        if pend is not None and pend.evidence is not None:
-            y = max(y + 6, pan.shape[0] - 240)
-            txt.add(f"REVIEW P{pend.pid}: Y = out   N = forgive", (x0, y), 17, ui.AMBER, "bold")
-            ev = pend.evidence
-            eh = pan.shape[0] - y - 40
-            sc = min((PANEL_W - 24) / ev.shape[1], eh / ev.shape[0])
-            ev = cv2.resize(ev, (max(1, int(ev.shape[1] * sc)), max(1, int(ev.shape[0] * sc))))
-            yy = y + 28
-            pan[yy:yy + ev.shape[0], 12:12 + ev.shape[1]] = ev
-            txt.add(pend.reason[:44], (x0, yy + ev.shape[0] + 4), 14, ui.WHITE)
-        elif self.show_help:
-            keys = ["S start / new game   SPACE red<->green",
-                    "A caller manual/random/smart   M next song",
-                    "[ ] sensitivity",
-                    "1-9 select player: E out  V revive  F finish",
-                    "Y / N confirm or forgive a flag",
-                    "R review on/off   C recalibrate",
-                    "D debug view   G end game   L lobby",
-                    "H hide help   Q quit"]
-            y = pan.shape[0] - 24 * len(keys) - 12
-            for k in keys:
-                txt.add(k, (x0, y), 14, ui.DIM)
-                y += 24
+            scol = {ALIVE: ui.WHITE, FLAGGED: ui.YELLOW, OUT: ui.RED, FINISHED: ui.GREEN}[p.status]
+            txt.add(f"P{p.pid}", (x, y), 20, scol, "display")
+            txt.add(p.reason[:36] if p.reason else f"{p.reds_survived} red survived", (x + 44, y + 2), 17, ui.GREY)
+            y += 28

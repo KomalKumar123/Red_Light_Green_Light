@@ -34,7 +34,13 @@ python play.py --mode smart --start-delay 8
 ```
 
 Press **S** to register players. Everyone holds still for the 3 s calibration,
-then play. **D** shows the debug view (moving pixels in red). **Q** quits.
+then play. **H** shows all keys, **W** toggles fullscreen, **D** shows the
+debug view (moving pixels in red). **Q** quits.
+
+The game starts on the **relaxed** level. Use `[` / `]` (or the phone) to change it.
+
+To use your phone as the remote, join the same Wi-Fi or hotspot, press **H**, and
+open the address shown there on the phone with the PIN.
 
 ## 4. Test checklist
 
@@ -44,14 +50,16 @@ Try each one and note what happened:
 |---|---|---|
 | 1 | 1 player freezes properly for a whole RED | not flagged |
 | 2 | Freeze mid-stride or with arms up | not flagged |
-| 3 | During RED, slowly turn your head | flagged on normal |
+| 3 | During RED, slowly turn your head | flagged on normal (`]` once) |
 | 4 | During RED, twitch one hand | flagged on strict (`]` key) |
 | 5 | During RED, wiggle one finger | flagged on strict / extreme |
 | 6 | 2–4 players; only ONE moves during RED | only that player flagged |
 | 7 | An "out" player walks past behind or in front of frozen players | nobody else flagged |
 | 8 | Lights switched on or off during RED | no flags ("scene changed" message is fine) |
 | 9 | SMART mode (A key): does RED feel unpredictable? | yes |
-| 10 | Your own music: put an mp3 in `assets/music/`, then **M** | plays, pauses on RED, resumes on GREEN |
+| 10 | Your own music: put an mp3 in `assets/music/`, then pick it on the phone | plays, pauses on RED, resumes on GREEN |
+| 11 | Phone remote: connect, tap the red lamp, then let off a flagged player | game reacts within half a second |
+| 12 | Read the screen from where the players stand | title and key list readable from 3–6 m |
 
 ## 5. Report
 
@@ -60,6 +68,6 @@ organiser:
 - the test number, what happened, and what you expected
 - sensitivity preset, number of players, distance to camera, lighting
 - the evidence photo from `snapshots/` (only with the permission of the person in it)
-- the FPS shown in the side panel, and your laptop model
+- the FPS shown at the top right, and your laptop model
 
 Please don't upload videos or photos of people without their consent.

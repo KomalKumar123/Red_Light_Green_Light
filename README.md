@@ -39,9 +39,12 @@ python play.py                       # operator calls RED with SPACE
 python play.py --mode smart          # AI caller (see below)
 python play.py --mode random         # random timings
 python play.py --music my_songs/     # your own song or folder (mp3/wav)
-python play.py --sensitivity strict  # relaxed | normal | strict | extreme
+python play.py --sensitivity strict  # relaxed (default) | normal | strict | extreme
 python play.py --fullscreen --lock-exposure
 ```
+
+The camera image fills the whole window (16:9, no side panel). Press **W** for
+fullscreen, **H** for the key list, and **TAB** for the details panel.
 
 Game flow:
 1. **LOBBY:** players stand in view, full body visible. Press **S**.
@@ -59,17 +62,54 @@ Game flow:
 
 SPACE always works as an override.
 
+### Phone remote
+The game runs a small web page on the laptop. Connect your phone to the
+**same Wi-Fi or hotspot**, press **H** in the game, open the address it shows
+(for example `192.168.1.13:8765`) in the phone browser, and type the 4-digit PIN.
+There's no app to install.
+
+- Tap the **red / green lamp** to call it.
+- When a player is flagged, the phone vibrates and shows the camera's evidence photo with **Out** and **Let off** buttons.
+- The page also has per-player out / back in / safe, the caller mode, strictness, the music picker, start / end / recalibrate, and a review on/off toggle.
+
+The first time, Windows Firewall asks whether Python may use the network: allow
+it on **private** networks. A new PIN is made every run (`--pin 1234` to fix
+it, `--no-remote` to turn it off). After 8 wrong PINs a phone is locked out
+for a minute. Venue Wi-Fi often blocks phone-to-laptop traffic, so a phone
+hotspot with the laptop joined to it is the most reliable setup.
+
 ### Music
-Put songs in `assets/music/` or pass `--music file_or_folder`. Press **M** for the next song.
-RED **pauses** the song and GREEN **resumes** it from the same spot.
-On Windows, mp3 and wav play without any extra install.
+Four original tracks are built in and made on the first run, so there are no
+licensing worries anywhere you play:
+
+| Track | Feel |
+|---|---|
+| neon sprint | 128 BPM bright chiptune-pop, the default |
+| tiptoe | 104 BPM sneaky pizzicato, builds suspense |
+| final dash | 150 BPM driving arcade, for the last rounds |
+| island groove | 116 BPM light marimba, beach-fest feel |
+
+Your own songs: put mp3/wav files in `assets/music/` (they're never committed)
+or pass `--music file_or_folder`. They come first in the list, before the
+built-ins. Pick any track from the phone, or press **M** for the next one.
+
+- RED **pauses** the song and GREEN **resumes** it from the same spot.
+- Every round the music gets 4% faster, up to 1.4x (`--speedup 0`
+  turns this off).
+- A Windows voice calls out "Red light!", "Green light!",
+  "Player 3, did you move?" and "Player 3 is out!" (`--no-voice` for tones only).
+
+Commercial songs (film or series soundtracks, chart hits) need a public-performance licence
+for a public event. In India that's IPRS / PPL, usually arranged by the venue.
+Royalty-free sources: YouTube Audio Library, Pixabay Music, and Kevin MacLeod
+(incompetech.com, CC-BY, credit required).
 
 ### Sensitivity presets (press `[` `]` live)
 
 | Preset | Smallest movement caught | Grace after RED | Use for |
 |---|---|---|---|
-| relaxed | ~3 cm, larger area | 0.7 s | kids, big crowds, poor light |
-| normal | ~1.5 cm (a hand shift) | 0.5 s | default |
+| relaxed | ~3 cm, larger area | 0.7 s | default; kids, big crowds, poor light |
+| normal | ~1.5 cm (a hand shift) | 0.5 s | experienced players |
 | strict | ~1 cm (a finger or hand twitch) | 0.4 s | finals |
 | extreme | ~0.6 cm | 0.3 s | demo / show-off; may catch heavy breathing |
 
@@ -82,14 +122,16 @@ On Windows, mp3 and wav play without any extra install.
 | A | caller mode: manual / random / smart |
 | M | next song |
 | [ ] | sensitivity down / up |
-| Y / N | confirm / forgive the flagged player |
+| Y / N | flagged player: out / let off |
 | 1–9 then E / V / F | select player → eliminate / revive / finished |
 | R | operator review on/off (off = instant elimination) |
 | C | recalibrate |
 | D | debug view (moving pixels in red, body outline in cyan) |
 | G | end game now |
 | L | back to lobby |
-| H | hide help |
+| H | show / hide the key list (also shows the phone address and PIN) |
+| TAB | details panel |
+| W | fullscreen on / off |
 | Q | quit |
 
 ## Event setup tips
@@ -141,7 +183,11 @@ rlgl/
   motion.py             precise freeze judge (pose + pixel channels)
   pose.py               YOLO pose, tracker, background pose thread
   game.py               game state machine, review, rendering
-  audio.py              music playlist (pause/resume) + sound effects
+  audio.py              music playlist (pause/resume/speed), effects, voice callouts
+  music_gen.py          original built-in background tracks (NumPy synth)
+  remote.py             phone remote web server (PIN, command queue)
+  remote_page.html      the phone control page
+  ui.py                 signage-style drawing helpers
   features.py           shared feature extraction (offline == live)
   dataset.py            clip discovery, labels, pose cache
   mlkit.py              NumPy fallback model, splits, metrics
