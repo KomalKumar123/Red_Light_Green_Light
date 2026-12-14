@@ -15,6 +15,8 @@ data/processed/
 assets/*.wav
 assets/music/*
 !assets/music/.gitkeep
+# the club's game song (rights held by the club)
+!assets/music/red_light_green_light.mp3
 models/movement_classifier.*
 models/training_report.md
 models/detector_evaluation.json

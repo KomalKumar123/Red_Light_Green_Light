@@ -89,8 +89,9 @@ for a minute. Venue Wi-Fi often blocks phone-to-laptop traffic, so a phone
 hotspot with the laptop joined to it is the most reliable setup.
 
 ### Music
-Four original tracks are built in and made on the first run, so there are no
-licensing worries anywhere you play:
+The club's own game song, `assets/music/red_light_green_light.mp3`, comes with
+the repo and plays first. Four original tracks are also built in and made on the
+first run:
 
 | Track | Feel |
 |---|---|
