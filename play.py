@@ -98,6 +98,12 @@ def main():
     if fullscreen:
         set_fullscreen(True)
 
+    def on_mouse(event, x, y, flags, param):
+        if event == cv2.EVENT_LBUTTONDOWN:
+            game.click(x, y)
+
+    cv2.setMouseCallback(WIN, on_mouse)
+
     def handle(key):
         nonlocal fullscreen
         if key > 0 and key < 256 and chr(key).lower() == "w":

@@ -35,6 +35,12 @@ def lan_ip():
         s.close()
 
 
+class _Server(ThreadingHTTPServer):
+    # Windows lets a second process bind a port in use when SO_REUSEADDR is
+    # set, and the phone could end up talking to a stale game. Refuse instead.
+    allow_reuse_address = False
+
+
 class Remote:
     def __init__(self, port=8765, pin=None):
         self.pin = pin or f"{secrets.randbelow(10000):04d}"
@@ -45,7 +51,7 @@ class Remote:
         self._lock = threading.Lock()
         self._fails = {}                       # ip -> (count, locked_until)
         self.clients = {}                      # ip -> last seen
-        self.server = ThreadingHTTPServer(("0.0.0.0", port), self._handler())
+        self.server = _Server(("0.0.0.0", port), self._handler())
         self.server.daemon_threads = True
         self.url = f"http://{lan_ip()}:{self.server.server_address[1]}"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)

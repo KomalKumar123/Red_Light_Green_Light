@@ -3,81 +3,103 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#111">
+<meta name="theme-color" content="#0e0e10">
 <title>RLGL Remote</title>
 <style>
-  :root { --ink:#0e0e10; --asphalt:#18171a; --line:#2c2b2f; --fg:#f0f0ee; --dim:#8b8a90;
-          --yellow:#ffd400; --red:#e6282a; --green:#14cd5f; --amber:#ffaf00; --blue:#3ca0e6;
+  :root { --ink:#0e0e10; --asphalt:#18171a; --raise:#222126; --line:#2f2e33; --fg:#f0f0ee; --dim:#9a99a0;
+          --yellow:#ffd400; --red:#e6282a; --green:#14cd5f; --amber:#ffaf00;
           --cond: Bahnschrift, "sans-serif-condensed", "Roboto Condensed", "Avenir Next Condensed", "Arial Narrow", sans-serif; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; background:var(--ink); color:var(--fg); font:16px/1.3 var(--cond); font-stretch:condensed;
-         padding:0 0 48px; user-select:none; }
+  body { margin:0; background:var(--ink); color:var(--fg); font:17px/1.3 var(--cond); font-stretch:condensed;
+         padding:0 0 60px; user-select:none; }
   .wrap { padding:0 14px; }
-  h2 { font-size:13px; letter-spacing:.14em; color:var(--yellow); margin:22px 0 8px; font-weight:700;
-       border-bottom:1px solid var(--line); padding-bottom:6px; }
-  button { font:inherit; font-size:17px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; color:var(--fg);
-           background:var(--asphalt); border:2px solid var(--line); border-radius:3px; padding:13px 6px;
-           touch-action:manipulation; }
-  button:active { background:#25242a; }
+  button { font:inherit; font-weight:700; letter-spacing:.03em; color:var(--fg); background:var(--raise);
+           border:2px solid var(--line); border-radius:4px; padding:14px 8px; touch-action:manipulation; }
+  button:active { filter:brightness(1.35); }
+  button:disabled { opacity:.45; }
   button.on { background:var(--yellow); border-color:var(--yellow); color:var(--ink); }
-  .row { display:grid; gap:6px; grid-template-columns:repeat(var(--n,2),1fr); margin-bottom:6px; }
+  .row { display:grid; gap:8px; grid-template-columns:repeat(var(--n,2),1fr); }
+  .big { width:100%; font-size:24px; padding:20px 10px; text-transform:uppercase; }
+  .go { background:var(--green); border-color:var(--green); color:var(--ink); }
+  .stop { background:var(--red); border-color:var(--red); color:#fff; }
+  .step { display:flex; align-items:center; gap:10px; margin:22px 0 10px; font-size:15px; font-weight:700;
+          letter-spacing:.12em; text-transform:uppercase; color:var(--yellow); }
+  .step b { display:inline-grid; place-items:center; width:26px; height:26px; background:var(--yellow); color:var(--ink);
+            border-radius:50%; letter-spacing:0; }
+  .note { color:var(--dim); font-size:14px; margin:6px 2px 0; }
+  .hide { display:none !important; }
 
-  /* top bar: the signal is the main control */
-  header { background:var(--asphalt); border-bottom:4px solid var(--yellow); padding:14px 14px 12px; }
+  /* status header: the signal */
+  header { background:var(--asphalt); border-bottom:5px solid var(--yellow); padding:14px; }
   header.s-red { border-color:var(--red); } header.s-green { border-color:var(--green); }
   .housing { display:flex; gap:10px; background:#0a0a0a; border:5px solid var(--yellow); padding:10px; }
-  .lamp { flex:1; aspect-ratio:1; border-radius:50%; border:3px solid #2a2a2a; padding:0; position:relative; }
-  .lamp span { position:absolute; left:0; right:0; bottom:-30px; font-size:13px; letter-spacing:.12em; color:var(--dim); }
+  .lamp { flex:1; aspect-ratio:1; border-radius:50%; border:3px solid #2a2a2a; padding:0; }
+  .lamp:disabled { opacity:1; }
   #lampRed { background:#2a1112; } #lampAmber { background:#2a2110; } #lampGreen { background:#0f2618; }
   #lampRed.lit { background:radial-gradient(circle at 35% 35%, #ff8a80, var(--red) 60%); }
   #lampAmber.lit { background:radial-gradient(circle at 35% 35%, #ffe08a, var(--amber) 60%); }
   #lampGreen.lit { background:radial-gradient(circle at 35% 35%, #9dffc0, var(--green) 60%); }
   #lampAmber.blink { animation:blink 1s steps(1) infinite; }
   @keyframes blink { 50% { background:#2a2110; } }
-  .hint { margin-top:10px; color:var(--dim); font-size:14px; text-align:center; letter-spacing:.04em; }
-  #phase { font-size:44px; font-weight:700; line-height:1; margin-top:14px; letter-spacing:.01em; }
-  #sub { color:var(--dim); font-size:15px; margin-top:4px; }
-  #conn { float:right; font-size:12px; color:var(--dim); letter-spacing:.1em; margin-top:22px; }
-  #startBig { display:none; width:100%; margin-top:12px; background:var(--green); border-color:var(--green); color:var(--ink);
-              font-size:26px; padding:18px; }
-  #msg { min-height:0; }
-  #msg:not(:empty) { background:var(--yellow); color:var(--ink); font-weight:700; padding:10px 14px; font-size:16px; }
+  .tapme { outline:4px dashed var(--fg); outline-offset:3px; }
+  #phase { font-size:42px; font-weight:700; line-height:1; margin-top:14px; }
+  #todo { font-size:18px; margin-top:6px; }
+  #meta { color:var(--dim); font-size:13px; margin-top:6px; letter-spacing:.05em; }
+  #msg:not(:empty) { background:var(--yellow); color:var(--ink); font-weight:700; padding:10px 14px; }
 
-  /* players as race bibs */
-  .player { display:grid; grid-template-columns:52px 1fr repeat(3,auto); gap:6px; align-items:center;
-            border-bottom:1px solid var(--line); padding:8px 0; }
-  .bib { width:52px; height:48px; background:#f0f0ee; color:var(--ink); border-top:8px solid var(--c);
-         font-size:30px; font-weight:700; text-align:center; line-height:40px; position:relative; }
+  /* people cards */
+  .card { display:grid; grid-template-columns:54px 1fr auto; gap:12px; align-items:center; width:100%;
+          text-align:left; padding:10px; margin-bottom:8px; background:var(--asphalt); text-transform:none; letter-spacing:0; }
+  .card.picked { border-color:var(--c); }
+  .bib { width:54px; height:50px; background:#f0f0ee; color:var(--ink); border-top:9px solid var(--c);
+         font-size:30px; font-weight:700; text-align:center; line-height:41px; }
+  .bib.watch { background:transparent; color:var(--dim); border:2px solid var(--line); line-height:46px; }
   .bib.out { background:#4a4a50; color:#bbb; border-top-color:var(--red); text-decoration:line-through; text-decoration-color:var(--red); }
-  .bib.flagged { border-top:8px solid transparent; border-image:repeating-linear-gradient(45deg,var(--yellow) 0 6px,var(--ink) 6px 12px) 8; }
-  .player .name { font-size:20px; font-weight:700; letter-spacing:.03em; }
-  .player small { display:block; color:var(--dim); font-size:13px; font-weight:400; letter-spacing:0; }
-  .player button { padding:10px 7px; font-size:13px; }
+  .bib.flagged { border-top:9px solid transparent; border-image:repeating-linear-gradient(45deg,var(--yellow) 0 6px,var(--ink) 6px 12px) 9; }
+  .who { font-size:20px; font-weight:700; }
+  .who small { display:block; font-size:14px; font-weight:400; color:var(--dim); }
+  .tick { font-size:14px; font-weight:700; padding:8px 10px; border:2px solid var(--line); border-radius:4px; color:var(--dim); }
+  .picked .tick { background:var(--c); border-color:var(--c); color:var(--ink); }
+  .pl { background:var(--asphalt); border:2px solid var(--line); border-radius:4px; padding:10px; margin-bottom:8px; }
+  .pl .top { display:grid; grid-template-columns:54px 1fr; gap:12px; align-items:center; }
+  .pl .row { margin-top:10px; --n:3; }
+  .pl .row button { font-size:14px; padding:11px 4px; }
   .st-alive { color:var(--fg) } .st-flagged { color:var(--yellow) } .st-out { color:var(--red) } .st-finished { color:var(--green) }
 
-  /* flag review: hazard frame */
-  #review { display:none; margin:14px 0 0; background:var(--asphalt); border:8px solid transparent;
-            border-image:repeating-linear-gradient(45deg,var(--yellow) 0 14px,var(--ink) 14px 28px) 8; padding:12px; }
-  #revTitle { font-size:30px; font-weight:700; color:var(--yellow); }
-  #review img { width:100%; max-height:42vh; object-fit:contain; background:#000; display:block; margin:8px 0; }
-  #review .row button { font-size:22px; padding:18px 6px; border:none; }
-  #yes { background:var(--red); color:#fff; } #no { background:var(--green); color:var(--ink); }
+  /* catch review */
+  #review { margin:14px 0 0; background:var(--asphalt); border:9px solid transparent;
+            border-image:repeating-linear-gradient(45deg,var(--yellow) 0 14px,var(--ink) 14px 28px) 9; padding:12px; }
+  #revTitle { font-size:30px; font-weight:700; color:var(--yellow); line-height:1.05; }
+  #review img { width:100%; max-height:40vh; object-fit:contain; background:#000; display:block; margin:10px 0; }
 
-  select { width:100%; font:inherit; font-size:18px; color:var(--fg); background:var(--asphalt); border:2px solid var(--line);
-           border-radius:3px; padding:12px; }
-  #login { display:flex; flex-direction:column; gap:14px; padding:22vh 22px 0; text-align:center; }
+  /* settings */
+  details { margin-top:26px; border-top:2px solid var(--line); }
+  summary { list-style:none; padding:16px 2px; font-size:18px; font-weight:700; letter-spacing:.08em; cursor:pointer; }
+  summary::-webkit-details-marker { display:none; }
+  summary::after { content:"+"; float:right; color:var(--yellow); font-size:22px; line-height:1; }
+  details[open] summary::after { content:"\2013"; }
+  .set { margin-bottom:22px; }
+  .set h3 { margin:0 0 8px; font-size:15px; letter-spacing:.1em; color:var(--yellow); text-transform:uppercase; }
+  .choice { display:grid; grid-template-columns:1fr; gap:6px; }
+  .choice button { text-align:left; letter-spacing:0; padding:12px; }
+  .choice button span { display:block; font-weight:400; font-size:14px; opacity:.8; }
+  select { width:100%; font:inherit; font-size:18px; color:var(--fg); background:var(--raise); border:2px solid var(--line);
+           border-radius:4px; padding:13px; }
+
+  #login { display:flex; flex-direction:column; gap:14px; padding:20vh 22px 0; text-align:center; }
   #login .t { font-size:40px; font-weight:700; line-height:1; }
   #login input { font:inherit; font-size:48px; font-weight:700; text-align:center; letter-spacing:.35em; padding:10px;
-                 border-radius:3px; border:3px solid var(--yellow); background:var(--asphalt); color:var(--fg); }
+                 border-radius:4px; border:3px solid var(--yellow); background:var(--asphalt); color:var(--fg); }
   #app { display:none; }
+  #conn { float:right; font-size:12px; color:var(--dim); letter-spacing:.12em; margin-top:20px; }
 </style>
 </head>
 <body>
 <div id="login">
   <div class="t">RED LIGHT<br>GREEN LIGHT</div>
-  <div style="color:var(--dim)">PIN is on the game screen - press H on the laptop</div>
+  <div style="color:var(--dim)">Type the 4-digit PIN shown on the laptop.<br>(Press H on the laptop if you can't see it.)</div>
   <input id="pin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="····">
-  <button id="go" class="on" style="font-size:22px">Connect</button>
+  <button id="go" class="on big">Connect</button>
   <div id="err" style="color:var(--red)"></div>
 </div>
 
@@ -88,45 +110,88 @@
       <button class="lamp" id="lampAmber" disabled aria-hidden="true"></button>
       <button class="lamp" id="lampGreen" data-light="green" aria-label="Call green light"></button>
     </div>
-    <div class="hint" id="hint">&nbsp;</div>
     <span id="conn"></span>
     <div id="phase">-</div>
-    <div id="sub"></div>
-    <button id="startBig" data-cmd="start">Start</button>
+    <div id="todo"></div>
+    <div id="meta"></div>
   </header>
   <div id="msg"></div>
 
   <div class="wrap">
-  <div id="review">
-    <div id="revTitle">CHECK PLAYER</div>
-    <div id="revReason"></div>
-    <img id="revImg" alt="what the camera saw">
-    <div class="row"><button id="yes" data-cmd="confirm">Out</button><button id="no" data-cmd="forgive">Let off</button></div>
-  </div>
+    <!-- a catch to decide: always first -->
+    <div id="review" class="hide">
+      <div id="revTitle">DID PLAYER ? MOVE?</div>
+      <div id="revReason" class="note"></div>
+      <img id="revImg" alt="what the camera saw">
+      <div class="note" style="margin:0 0 10px">Red marks on the photo are what moved.</div>
+      <div class="row"><button class="big stop" data-cmd="confirm">Yes, out</button><button class="big go" data-cmd="forgive">No, let off</button></div>
+    </div>
 
-  <h2>PLAYERS</h2>
-  <div id="players"><div style="color:var(--dim);padding:6px 0">No players yet. Get everyone in frame and press Start.</div></div>
+    <!-- LOBBY -->
+    <div id="lobbyView" class="hide">
+      <div class="step"><b>1</b><span id="step1">Tap everyone who is playing</span></div>
+      <div id="lobby"></div>
+      <div class="note" id="lobbyNote"></div>
+      <div class="step"><b>2</b><span id="step2">Lock them in and start</span></div>
+      <button class="big go" id="startBtn" data-cmd="start">Start</button>
+      <div class="row" style="--n:2;margin-top:8px">
+        <button data-cmd="pick_all" id="allBtn">Everyone / no one</button>
+        <button data-cmd="lock" id="lockBtn">Lock only</button>
+      </div>
+      <div class="note">Locked players are the only ones the camera judges. People walking by, watchers and posters are ignored.</div>
+    </div>
 
-  <h2>WHO CALLS RED</h2>
-  <div class="row" style="--n:3" id="modes">
-    <button data-mode="manual">You</button><button data-mode="random">Random</button><button data-mode="smart">Smart</button>
-  </div>
+    <!-- GAME -->
+    <div id="gameView" class="hide">
+      <div class="step"><span>Players</span></div>
+      <div id="players"></div>
+      <div class="note">Out / Back in fix a wrong call. "Finish" = reached the finish line.</div>
+    </div>
 
-  <h2>HOW STRICT</h2>
-  <div class="row" style="--n:4" id="sens"></div>
+    <!-- GAME OVER -->
+    <div id="overView" class="hide">
+      <div id="results"></div>
+      <div class="row" style="--n:1;margin-top:12px">
+        <button class="big go" data-cmd="start">Play again, same players</button>
+        <button id="changeBtn">Change players</button>
+      </div>
+    </div>
 
-  <h2>MUSIC</h2>
-  <select id="tracks"></select>
-  <div class="row" style="--n:1;margin-top:6px"><button data-cmd="music">Next song</button></div>
+    <details id="settings">
+      <summary>GAME SETTINGS</summary>
 
-  <h2>GAME</h2>
-  <div class="row" style="--n:3">
-    <button data-cmd="start">Start</button><button data-cmd="end">End</button><button data-cmd="lobby">Lobby</button>
-  </div>
-  <div class="row" style="--n:2">
-    <button data-cmd="recalibrate">Recalibrate</button><button data-cmd="review" id="reviewBtn">Review</button>
-  </div>
-  <div class="row" style="--n:2"><button data-cmd="help">Keys on screen</button><button data-cmd="debug">Debug view</button></div>
+      <div class="set"><h3>Who calls red light?</h3>
+        <div class="choice" id="modes">
+          <button data-mode="manual">You<span>You tap the lamp. Best with a host on the mic.</span></button>
+          <button data-mode="random">Random<span>The computer picks random times.</span></button>
+          <button data-mode="smart">Smart<span>The computer stops when players are rushing.</span></button>
+        </div>
+      </div>
+
+      <div class="set"><h3>How strict?</h3>
+        <div class="choice" id="sens"></div>
+      </div>
+
+      <div class="set"><h3>When someone is caught</h3>
+        <div class="choice">
+          <button data-cmd="review" id="reviewBtn">-</button>
+        </div>
+      </div>
+
+      <div class="set"><h3>Music</h3>
+        <select id="tracks"></select>
+        <div class="row" style="--n:1;margin-top:8px"><button data-cmd="music">Next song</button></div>
+      </div>
+
+      <div class="set"><h3>Fix problems</h3>
+        <div class="choice">
+          <button data-cmd="recalibrate">Recalibrate<span>Lights changed or the camera moved. Everyone holds still for 3 s.</span></button>
+          <button data-cmd="help">Show keys on the laptop<span>Also shows this page's address and PIN.</span></button>
+          <button data-cmd="debug">Debug view on the laptop<span>Paints what the camera sees moving in red.</span></button>
+          <button data-cmd="end" class="stop">End this game now</button>
+        </div>
+      </div>
+    </details>
   </div>
 </div>
 
@@ -134,6 +199,12 @@
 const $ = s => document.querySelector(s);
 let PIN = new URLSearchParams(location.search).get("pin") || localStorage.getItem("rlgl_pin") || "";
 let last = null, evKey = null, fails = 0;
+
+const LEVELS = {
+  relaxed: "Catches moves over ~3 cm. Forgiving: kids, big groups.",
+  normal: "Catches ~1.5 cm, like a hand shifting.",
+  strict: "Catches ~1 cm, like a finger twitch. Finals.",
+  extreme: "Catches ~0.6 cm. Even heavy breathing may count." };
 
 async function api(path, body) {
   const opt = { headers: { "X-Pin": PIN, "Content-Type": "application/json" } };
@@ -144,9 +215,11 @@ async function api(path, body) {
   if (!r.ok) throw new Error("Error " + r.status);
   return r.json();
 }
-function send(cmd, extra = {}) {
+function vibrate(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} }
+async function send(cmd, extra = {}) {
   vibrate(25);
-  api("/cmd", Object.assign({ cmd }, extra)).then(poll).catch(e => $("#msg").textContent = e.message);
+  try { await api("/cmd", Object.assign({ cmd }, extra)); setTimeout(poll, 120); }
+  catch (e) { $("#msg").textContent = e.message; }
 }
 
 async function login() {
@@ -163,81 +236,136 @@ $("#pin").addEventListener("keyup", e => { if (e.key === "Enter" || $("#pin").va
 if (PIN) { $("#pin").value = PIN; login(); }
 
 document.addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b) return;
+  const b = e.target.closest("button"); if (!b || b.disabled) return;
   if (b.dataset.light && last) {
     const want = b.dataset.light, ph = last.phase;
     if ((want === "red" && ph === "GREEN") || (want === "green" && ph === "RED")) send("toggle");
     return;
   }
+  if (b.id === "changeBtn") { const wasLocked = last && last.locked; send("lobby").then(() => wasLocked && send("lock")); return; }
   if (b.dataset.cmd) send(b.dataset.cmd, b.dataset.pid ? { pid: +b.dataset.pid } : {});
   if (b.dataset.mode) send("set_mode", { value: b.dataset.mode });
   if (b.dataset.sens) send("set_sensitivity", { value: b.dataset.sens });
 });
 $("#tracks").onchange = e => send("set_track", { value: +e.target.value });
 
-const PHASE = {
-  LOBBY: ["Lobby", "Get everyone in frame"], CALIBRATE: ["Hold still", "Reading the camera..."],
-  COUNTDOWN: ["Get ready", "First call is green"], GREEN: ["Green light", "Players moving"],
-  RED: ["Red light", "Freeze - watching"], OVER: ["Game over", ""] };
+const TITLE = { LOBBY: "Lobby", CALIBRATE: "Hold still", COUNTDOWN: "Get ready", GREEN: "Green light",
+                RED: "Red light", OVER: "Game over" };
+// only touch the DOM when something changed, so taps are never lost mid-redraw
+function setHTML(sel, html) { const el = $(sel); if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } }
+const show = (sel, on) => $(sel).classList.toggle("hide", !on);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-function vibrate(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} }
+function todo(s, nPicked) {
+  const manual = s.mode === "manual";
+  switch (s.phase) {
+    case "LOBBY":
+      if (s.start_in != null) return `Starting in ${Math.ceil(s.start_in)}... get into position`;
+      if (s.locked) return "Players are locked in. Press Start when ready.";
+      return nPicked ? "Pick everyone who is playing, then Start." : "Tap the people who are playing (below).";
+    case "CALIBRATE": return "Everyone stand still - the camera is measuring.";
+    case "COUNTDOWN": return "Game is about to start.";
+    case "GREEN": return manual ? "Players are moving. Tap the RED lamp to freeze them." : `The computer will call red (${s.mode}). Tap RED to call it yourself.`;
+    case "RED": return manual ? "Players must freeze. Tap the GREEN lamp to let them go." : "Watching for movement. Tap GREEN to call it yourself.";
+    case "OVER": return "Play again with the same players, or change players.";
+  }
+  return "";
+}
 
 async function poll() {
   let s;
   try { s = await api("/state"); fails = 0; $("#conn").textContent = "LIVE"; }
-  catch (e) { if (++fails > 3) $("#conn").textContent = "RECONNECTING"; return; }
+  catch (e) { if (++fails > 3) $("#conn").textContent = "RECONNECTING..."; return; }
   last = s;
-  const [title, sub] = PHASE[s.phase] || [s.phase, ""];
-  $("#phase").textContent = title.toUpperCase();
-  $("#sub").textContent = `${sub}${sub ? " / " : ""}round ${s.round}`;
+  const lobby = s.lobby || [], nPicked = lobby.filter(l => l.picked).length;
+
+  // header
+  $("#phase").textContent = (TITLE[s.phase] || s.phase).toUpperCase();
+  $("#todo").textContent = todo(s, nPicked);
+  $("#meta").textContent = `ROUND ${s.round}  ·  ${s.mode.toUpperCase()} CALLER  ·  ${s.sensitivity.toUpperCase()}`;
   $("#top").className = s.phase === "RED" ? "s-red" : s.phase === "GREEN" ? "s-green" : "";
   const lit = { RED: "Red", GREEN: "Green", CALIBRATE: "Amber", COUNTDOWN: "Amber", LOBBY: "Amber" }[s.phase];
   ["Red", "Amber", "Green"].forEach(c => $("#lamp" + c).classList.toggle("lit", lit === c));
   $("#lampAmber").classList.toggle("blink", s.phase === "LOBBY");
-  $("#hint").textContent = s.phase === "GREEN" ? "tap RED to call it" : s.phase === "RED" ? "tap GREEN to call it"
-                          : s.phase === "LOBBY" || s.phase === "OVER" ? "" : "wait...";
-  const sb = $("#startBig");
-  sb.style.display = (s.phase === "LOBBY" || s.phase === "OVER") ? "block" : "none";
-  sb.textContent = s.phase === "OVER" ? "New game" : s.start_in != null ? `Starting in ${Math.ceil(s.start_in)}` : `Start  (${s.in_view} in frame)`;
+  $("#lampRed").classList.toggle("tapme", s.phase === "GREEN");
+  $("#lampGreen").classList.toggle("tapme", s.phase === "RED");
   $("#msg").textContent = s.message || "";
-  $("#reviewBtn").textContent = "Review " + (s.review ? "on" : "off");
-  $("#reviewBtn").classList.toggle("on", s.review);
-  document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === s.mode));
-  const sens = $("#sens");
-  if (sens.childElementCount !== s.sensitivities.length)
-    sens.innerHTML = s.sensitivities.map(n => `<button data-sens="${n}">${n}</button>`).join("");
-  sens.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.sens === s.sensitivity));
-  const tr = $("#tracks");
-  if (tr.dataset.list !== s.tracks.join("|")) {
-    tr.innerHTML = s.tracks.map((t, i) => `<option value="${i}">${t.replace(/_/g, " ")}</option>`).join("");
-    tr.dataset.list = s.tracks.join("|");
-  }
-  if (document.activeElement !== tr) tr.value = s.track_i;
-  const pl = $("#players");
-  if (s.players.length) pl.innerHTML = s.players.map(p => {
-    const word = { alive: "In", flagged: "Check", out: "Out", finished: "Safe" }[p.status];
-    return `<div class="player">
-      <div class="bib ${p.status}" style="--c:${p.color}">${p.pid}</div>
-      <div><span class="name st-${p.status}">${word.toUpperCase()}</span>${p.visible || p.status === "out" ? "" : " <small style='display:inline'>not seen</small>"}
-        <small>${p.reason ? esc(p.reason) : p.survived + " red survived"}</small></div>
-      <button data-cmd="eliminate" data-pid="${p.pid}">Out</button>
-      <button data-cmd="revive" data-pid="${p.pid}">Back in</button>
-      <button data-cmd="finish" data-pid="${p.pid}">Safe</button>
-    </div>`; }).join("");
-  const rv = $("#review");
+
+  // catch review
+  show("#review", !!s.pending);
   if (s.pending) {
-    rv.style.display = "block";
-    $("#revTitle").textContent = `CHECK PLAYER ${s.pending.pid}`;
-    $("#revReason").textContent = s.pending.reason;
+    $("#revTitle").textContent = `DID PLAYER ${s.pending.pid} MOVE?`;
+    $("#revReason").textContent = `Camera: ${s.pending.reason}`;
     if (evKey !== s.pending.key) {
       evKey = s.pending.key;
       fetch("/evidence.jpg", { headers: { "X-Pin": PIN } }).then(r => r.ok ? r.blob() : null)
         .then(b => { if (b) $("#revImg").src = URL.createObjectURL(b); });
       vibrate([80, 60, 80]);
     }
-  } else { rv.style.display = "none"; evKey = null; }
+  } else evKey = null;
+
+  // lobby
+  show("#lobbyView", s.phase === "LOBBY");
+  if (s.phase === "LOBBY") {
+    $("#step1").textContent = s.locked ? `${nPicked} players locked in` : "Tap everyone who is playing";
+    setHTML("#lobby", lobby.length ? lobby.map(l => `
+      <button class="card ${l.picked ? "picked" : ""}" style="--c:${l.color}" ${s.locked ? "disabled" : ""} data-cmd="pick" data-pid="${l.num}">
+        <div class="bib ${l.picked ? "" : "watch"}" style="--c:${l.color}">${l.num}</div>
+        <div class="who">${l.picked ? "Playing" : "Watching"}<small>${l.visible ? `number ${l.num} on the laptop screen` : "not in frame right now"}</small></div>
+        <span class="tick">${l.picked ? "PLAYING" : "TAP TO ADD"}</span>
+      </button>`).join("") : `<div class="note">Nobody in frame yet. Players should stand where the camera sees them head to feet.</div>`);
+    $("#lobbyNote").textContent = lobby.length && !s.locked ? "Match the numbers with the ones above people's heads on the laptop." : "";
+    const sb = $("#startBtn");
+    sb.disabled = !nPicked && s.start_in == null;
+    sb.textContent = s.start_in != null ? `Starting in ${Math.ceil(s.start_in)}`
+      : !nPicked ? "Pick players first" : s.locked ? `Start (${nPicked} players)` : `Lock ${nPicked} & start`;
+    $("#step2").textContent = s.locked ? "Start the game" : "Lock them in and start";
+    $("#lockBtn").textContent = s.locked ? "Unlock (change players)" : "Lock only";
+    $("#lockBtn").disabled = !s.locked && !nPicked;
+    show("#allBtn", !s.locked);
+  }
+
+  // game
+  const inGame = ["CALIBRATE", "COUNTDOWN", "GREEN", "RED"].includes(s.phase);
+  show("#gameView", inGame);
+  if (inGame) setHTML("#players", s.players.map(p => {
+    const word = { alive: "In the game", flagged: "Caught? decide above", out: "Out", finished: "Finished!" }[p.status];
+    return `<div class="pl"><div class="top">
+      <div class="bib ${p.status}" style="--c:${p.color}">${p.pid}</div>
+      <div class="who st-${p.status}">${word}<small>${p.reason ? esc(p.reason) : `survived ${p.survived} red light${p.survived === 1 ? "" : "s"}`}${p.visible || p.status === "out" ? "" : " · not in frame"}</small></div></div>
+      <div class="row">
+        <button data-cmd="eliminate" data-pid="${p.pid}" ${p.status === "out" ? "disabled" : ""}>Out</button>
+        <button data-cmd="revive" data-pid="${p.pid}" ${p.status === "alive" ? "disabled" : ""}>Back in</button>
+        <button data-cmd="finish" data-pid="${p.pid}" ${p.status === "finished" ? "disabled" : ""}>Finish</button>
+      </div></div>`; }).join(""));
+
+  // game over
+  show("#overView", s.phase === "OVER");
+  if (s.phase === "OVER") {
+    const win = s.players.filter(p => p.status === "alive" || p.status === "finished");
+    setHTML("#results", `<div class="step"><span>${win.length ? "Winners" : "Nobody made it"}</span></div>` +
+      win.map(p => `<div class="card" style="--c:${p.color}"><div class="bib" style="--c:${p.color}">${p.pid}</div>
+        <div class="who">${p.status === "finished" ? "Finished" : "Still standing"}<small>survived ${p.survived} red lights</small></div><span></span></div>`).join(""));
+    show("#changeBtn", s.locked);
+  }
+
+  // settings
+  document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === s.mode));
+  const sens = $("#sens");
+  if (sens.childElementCount !== s.sensitivities.length)
+    sens.innerHTML = s.sensitivities.map(n => `<button data-sens="${n}">${n[0].toUpperCase() + n.slice(1)}<span>${LEVELS[n] || ""}</span></button>`).join("");
+  sens.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.sens === s.sensitivity));
+  const rb = $("#reviewBtn");
+  rb.innerHTML = s.review ? "You decide (on)<span>A catch asks you first, with a photo. Tap to make catches instant.</span>"
+                          : "Instant out (review off)<span>Caught players are out right away. Tap to decide each catch yourself.</span>";
+  rb.classList.toggle("on", s.review);
+  const tr = $("#tracks");
+  if (tr.dataset.list !== s.tracks.join("|")) {
+    tr.innerHTML = s.tracks.map((t, i) => `<option value="${i}">${esc(t.replace(/_/g, " "))}</option>`).join("");
+    tr.dataset.list = s.tracks.join("|");
+  }
+  if (document.activeElement !== tr) tr.value = s.track_i;
 }
-function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 </script>
 </body>
 </html>

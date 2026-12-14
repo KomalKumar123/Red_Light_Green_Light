@@ -47,10 +47,19 @@ The camera image fills the whole window (16:9, no side panel). Press **W** for
 fullscreen, **H** for the key list, and **TAB** for the details panel.
 
 Game flow:
-1. **LOBBY:** players stand in view, full body visible. Press **S**.
-2. **CALIBRATE:** everyone holds still for 3 s.
-3. **GET READY:** 3-2-1 countdown.
-4. **GREEN / RED** rounds until everyone is out or finished.
+1. **LOBBY:** everyone the camera sees gets a number. Press that number (or
+   click the person, or tap them on the phone) to switch them between
+   **player** and **watcher**. **0** picks everyone.
+2. **LOCK:** press **L** (or just **S**, which locks and starts). From then on only
+   the locked players are followed and judged. People walking by, watchers,
+   posters and photos are ignored, and a newcomer can never take over a player's spot.
+   **L** again unlocks so you can change the picks.
+3. **CALIBRATE:** everyone holds still for 3 s.
+4. **GET READY:** 3-2-1 countdown.
+5. **GREEN / RED** rounds until everyone is out or finished.
+6. **GAME OVER:** **S** plays again with the same locked players, and **B** goes back to the lobby.
+
+The bottom of the screen always shows the two or three keys that matter at that moment.
 
 ### Who calls RED LIGHT (press **A** to switch live)
 
@@ -68,6 +77,7 @@ The game runs a small web page on the laptop. Connect your phone to the
 (for example `192.168.1.13:8765`) in the phone browser, and type the 4-digit PIN.
 There's no app to install.
 
+- In the lobby, tap each person to make them a player, then **Lock & start**.
 - Tap the **red / green lamp** to call it.
 - When a player is flagged, the phone vibrates and shows the camera's evidence photo with **Out** and **Let off** buttons.
 - The page also has per-player out / back in / safe, the caller mode, strictness, the music picker, start / end / recalibrate, and a review on/off toggle.
@@ -117,18 +127,21 @@ Royalty-free sources: YouTube Audio Library, Pixabay Music, and Kevin MacLeod
 
 | Key | Action |
 |---|---|
-| S | register players / new game |
+| 1–9 / click (lobby) | person is player / watcher |
+| 0 (lobby) | everyone / no one |
+| L | lock / unlock the picked players |
+| S | start (locks first if needed); after game over, play again |
 | SPACE | call red ↔ green |
 | A | caller mode: manual / random / smart |
 | M | next song |
 | [ ] | sensitivity down / up |
 | Y / N | flagged player: out / let off |
-| 1–9 then E / V / F | select player → eliminate / revive / finished |
+| 1–9 then E / V / F (in game) | select player → eliminate / revive / finished |
 | R | operator review on/off (off = instant elimination) |
 | C | recalibrate |
 | D | debug view (moving pixels in red, body outline in cyan) |
 | G | end game now |
-| L | back to lobby |
+| B | back to lobby (players stay locked) |
 | H | show / hide the key list (also shows the phone address and PIN) |
 | TAB | details panel |
 | W | fullscreen on / off |

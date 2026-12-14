@@ -33,8 +33,9 @@ python play.py --start-delay 8          # press S, then 8 s to get into position
 python play.py --mode smart --start-delay 8
 ```
 
-Press **S** to register players. Everyone holds still for the 3 s calibration,
-then play. **H** shows all keys, **W** toggles fullscreen, **D** shows the
+Everyone in frame gets a number. Press a number (or click the person) to make
+them a **player**, press **L** to lock, then **S** to start. Only locked players are
+judged. Everyone holds still for the 3 s calibration, then play. **H** shows all keys, **W** toggles fullscreen, **D** shows the
 debug view (moving pixels in red). **Q** quits.
 
 The game starts on the **relaxed** level. Use `[` / `]` (or the phone) to change it.
@@ -60,6 +61,9 @@ Try each one and note what happened:
 | 10 | Your own music: put an mp3 in `assets/music/`, then pick it on the phone | plays, pauses on RED, resumes on GREEN |
 | 11 | Phone remote: connect, tap the red lamp, then let off a flagged player | game reacts within half a second |
 | 12 | Read the screen from where the players stand | title and key list readable from 3–6 m |
+| 13 | Lock 2 players; a third person walks through and stands still in frame during the game | the third person is never numbered, followed or judged |
+| 14 | A locked player steps out of frame for a few seconds and comes back | the same number follows them again |
+| 15 | A poster / photo of a person on the wall | shows as a watcher in the lobby; never plays unless picked |
 
 ## 5. Report
 

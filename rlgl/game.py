@@ -39,6 +39,58 @@ class Player:
         return self.status in (ALIVE, FLAGGED)
 
 
+@dataclass
+class LobbySlot:
+    """Someone seen in the lobby. The operator marks them player or watcher."""
+    num: int
+    track_id: int
+    last_box: np.ndarray
+    last_seen: float
+    person: object = None
+    picked: bool = False
+
+
+def _height(box):
+    return max(1.0, float(box[3] - box[1]))
+
+
+def match_people(entries, people, frame_w, skip_tids=(), max_d=0.12):
+    """Give each entry (player or lobby slot) its person this frame.
+
+    1. same tracker ID;
+    2. an entry whose person was lost may take over a new detection only if it
+       is close to where they were last seen AND about the same size, and the
+       detection is not a known watcher. Returns the people left over."""
+    free = list(people)
+    for e in entries:
+        e.person = None
+    for e in entries:
+        for q in free:
+            if q.track_id == e.track_id:
+                e.person = q
+                free.remove(q)
+                break
+    pairs = []
+    for e in entries:
+        if e.person is not None or e.last_box is None:
+            continue
+        c = np.array([(e.last_box[0] + e.last_box[2]) / 2, (e.last_box[1] + e.last_box[3]) / 2])
+        for q in free:
+            if q.track_id in skip_tids:
+                continue
+            ratio = _height(q.box) / _height(e.last_box)
+            d = float(np.linalg.norm(q.center - c))
+            if d < max_d * frame_w and 0.75 < ratio < 1.33:
+                pairs.append((d, id(e), e, q))
+    used = set()
+    for d, _, e, q in sorted(pairs, key=lambda x: x[0]):
+        if e.person is None and id(q) not in used:
+            e.person, e.track_id = q, q.track_id
+            used.add(id(q))
+    left = [q for q in free if id(q) not in used]
+    return left
+
+
 class Game:
     def __init__(self, args, audio, classifier=None):
         self.a = args
@@ -55,6 +107,9 @@ class Game:
         self.review = not args.no_review
         self.players = {}
         self.lobby_people = []
+        self.slots = {}                  # lobby number -> LobbySlot
+        self.locked = False              # L: lobby selection locked in
+        self.watcher_tids = set()        # tracker IDs of people marked watcher
         self.selected = None
         self.debug = False
         self.show_help = True             # big controls card; S closes it
@@ -93,17 +148,108 @@ class Game:
         return time.perf_counter() - self.phase_t
 
     # ------------------------------------------------------------ flow
-    def start(self):
-        if not self.lobby_people:
-            self.say("Nobody detected - stand in view, full body visible")
+    # ------------------------------------------------------------ lobby
+    def picked(self):
+        return [s for s in self.slots.values() if s.picked]
+
+    def toggle_pick(self, num):
+        if self.locked:
+            self.say("Players are locked - press L to unlock first")
             return
-        people = sorted(self.lobby_people, key=lambda p: -p.area)[: self.a.players]
-        people.sort(key=lambda p: p.center[0])                    # P1 = leftmost
+        slot = self.slots.get(num)
+        if slot is None:
+            return
+        if not slot.picked and len(self.picked()) >= self.a.players:
+            self.say(f"Already {self.a.players} players (--players)")
+            return
+        slot.picked = not slot.picked
+        self.say(f"#{num} {'is PLAYING' if slot.picked else 'is a watcher'}")
+
+    def pick_all(self):
+        if self.locked:
+            self.say("Players are locked - press L to unlock first")
+            return
+        seen = [s for s in self.slots.values() if s.person is not None]
+        on = not all(s.picked for s in seen)
+        for s in self.slots.values():
+            s.picked = on and s.person is not None
+        self.say("Everyone in frame is playing" if on else "Selection cleared")
+
+    def toggle_lock(self):
+        if self.phase != LOBBY:
+            self.say("Lock is for the lobby - press B to go back to it")
+            return
+        if self.locked:
+            self.locked = False
+            self.say("Unlocked - pick players again with 1-9 or a click")
+            return
+        picked = self.picked()
+        if not picked:
+            self.say("Pick players first: press their number or click them")
+            return
+        # players keep their lobby number and colour; watchers are dropped
+        self.watcher_tids = {s.track_id for s in self.slots.values() if not s.picked}
+        self.watcher_tids |= {q.track_id for q in self.lobby_people
+                              if all(q.track_id != s.track_id for s in picked)}
+        self.slots = {s.num: s for s in picked}
+        self.locked = True
+        self.say(f"Locked in {len(picked)} player{'s' if len(picked) != 1 else ''} - S to start")
+
+    def click(self, x, y):
+        """Mouse click on the game window (canvas pixels): pick / unpick."""
+        if self.phase != LOBBY:
+            return
+        vs = getattr(self, "_vs", 1.0)
+        x, y = x / vs, y / vs
+        hits = [s for s in self.slots.values() if s.person is not None
+                and s.person.box[0] <= x <= s.person.box[2] and s.person.box[1] <= y <= s.person.box[3]]
+        if hits:
+            self.toggle_pick(min(hits, key=lambda s: s.person.area).num)
+
+    def _lobby_update(self, people, now):
+        h, w = self.frame_shape
+        if self.locked:
+            left = match_people(list(self.slots.values()), people, w, self.watcher_tids)
+            self.watcher_tids |= {q.track_id for q in left}       # newcomers never join
+        else:
+            recent = [s for s in self.slots.values() if now - s.last_seen < 10]
+            left = match_people(recent, people, w)
+            for s in self.slots.values():
+                if s not in recent:
+                    s.person = None
+            for q in sorted(left, key=lambda q: q.center[0]):
+                free = [n for n in range(1, 10) if n not in self.slots]
+                if not free:                                    # recycle an old unpicked slot
+                    old = [s for s in self.slots.values() if s.person is None and not s.picked]
+                    if not old:
+                        break
+                    del self.slots[min(old, key=lambda s: s.last_seen).num]
+                    free = [n for n in range(1, 10) if n not in self.slots]
+                n = free[0]
+                self.slots[n] = LobbySlot(n, q.track_id, q.box.copy(), now, q)
+            for n in [n for n, s in self.slots.items() if now - s.last_seen > 10 and not s.picked]:
+                del self.slots[n]
+        for s in self.slots.values():
+            if s.person is not None:
+                s.last_box, s.last_seen = s.person.box.copy(), now
+
+    def start(self, auto=False):
+        if not self.locked:
+            if not self.picked() and auto:
+                # solo test with --start-delay: everyone in frame plays
+                for s in self.slots.values():
+                    s.picked = s.person is not None
+            if not self.picked():
+                self.say("Pick players (1-9 or click them), L to lock, then S")
+                return
+            self.toggle_lock()
+        slots = sorted(self.slots.values(), key=lambda s: s.num)
         self.players = {}
         self.judge = MotionJudge(self.sens)
-        for i, p in enumerate(people, 1):
+        for s in slots:
+            i = s.num
             self.players[i] = Player(i, ui.PLAYER_COLORS[(i - 1) % len(ui.PLAYER_COLORS)],
-                                     p.track_id, p, p.box.copy(), time.perf_counter())
+                                     s.track_id, s.person, s.last_box.copy(), time.perf_counter())
         self.round = 0
         n = len(self.players)
         self.say(f"{n} player{'s' if n != 1 else ''} registered")
@@ -154,8 +300,14 @@ class Game:
         self.say(why or "Game over")
 
     def to_lobby(self):
+        """Back to the lobby. The locked players stay locked for a rematch."""
         self.audio.stop()
+        for p in self.players.values():
+            s = self.slots.get(p.pid)
+            if s is not None:
+                s.track_id, s.last_box, s.last_seen = p.track_id, p.last_box, p.last_seen
         self.players = {}
+        self.start_at = None
         self.set_phase(LOBBY)
 
     def _schedule(self):
@@ -209,9 +361,10 @@ class Game:
         self.frame_shape = frame.shape[:2]
         if self.phase == LOBBY:
             self.lobby_people = people
+            self._lobby_update(people, now)
             if self.start_at is not None and now >= self.start_at:
                 self.start_at = None
-                self.start()
+                self.start(auto=True)
             return
         self._associate(people, now)
         if self.classifier is not None:
@@ -258,34 +411,16 @@ class Game:
                 self.game_over("No players left in the game")
 
     def _associate(self, people, now):
-        free = list(people)
-        for p in self.players.values():
-            p.person = None
-        for p in self.players.values():           # same tracker ID
-            for q in free:
-                if q.track_id == p.track_id:
-                    p.person = q
-                    free.remove(q)
-                    break
+        """Only the locked-in players are followed. Watchers, passers-by and
+        posters are never attached to a player."""
         h, w = self.frame_shape
-        lost = [p for p in self.players.values() if p.person is None and p.last_box is not None]
-        pairs = []
-        for p in lost:                             # re-link by position
-            c = np.array([(p.last_box[0] + p.last_box[2]) / 2, (p.last_box[1] + p.last_box[3]) / 2])
-            for q in free:
-                d = float(np.linalg.norm(q.center - c))
-                if d < 0.15 * w:
-                    pairs.append((d, p.pid, q))
-        used = set()
-        for d, pid, q in sorted(pairs, key=lambda x: x[0]):
-            p = self.players[pid]
-            if p.person is None and id(q) not in used:
-                p.person, p.track_id = q, q.track_id
-                used.add(id(q))
+        left = match_people(list(self.players.values()), people, w, self.watcher_tids, max_d=0.10)
         for p in self.players.values():
             if p.person is not None:
                 p.last_box = p.person.box.copy()
                 p.last_seen = now
+        # anyone new who didn't take over a lost player is a watcher from now on
+        self.watcher_tids |= {q.track_id for q in left}
 
     def _judge(self, frame, people, now):
         judged = {pid: p.person for pid, p in self.players.items() if p.status == ALIVE}
@@ -355,6 +490,8 @@ class Game:
                 self.start()
             elif self.phase == OVER:
                 self.to_lobby()
+                if self.locked:
+                    self.start()
         elif ch == " ":
             self.toggle()
         elif ch == "a":
@@ -379,6 +516,8 @@ class Game:
         elif key == 9:                       # TAB
             self.show_panel = not self.show_panel
         elif ch == "l":
+            self.toggle_lock()
+        elif ch == "b":
             self.to_lobby()
         elif ch == "c" and self.phase in (GREEN, COUNTDOWN):
             self.audio.music(False)
@@ -394,6 +533,10 @@ class Game:
             if p:
                 p.status, p.reason = ALIVE, ""
                 self.say(f"P{p.pid} let off")
+        elif ch == "0" and self.phase == LOBBY:
+            self.pick_all()
+        elif ch.isdigit() and ch != "0" and self.phase == LOBBY:
+            self.toggle_pick(int(ch))
         elif ch.isdigit() and ch != "0":
             pid = int(ch)
             self.selected = pid if pid in self.players and self.selected != pid else None
@@ -418,7 +561,8 @@ class Game:
     # ------------------------------------------------------------ shared actions
     COMMANDS = {"start": "s", "toggle": " ", "mode": "a", "music": "m", "sens_down": "[",
                 "sens_up": "]", "review": "r", "confirm": "y", "forgive": "n", "debug": "d",
-                "end": "g", "lobby": "l", "recalibrate": "c", "help": "h"}
+                "end": "g", "lobby": "b", "recalibrate": "c", "help": "h",
+                "lock": "l", "pick_all": "0"}
     PLAYER_COMMANDS = {"eliminate": "e", "revive": "v", "finish": "f"}
 
     def command(self, cmd, pid=None, value=None):
@@ -437,6 +581,9 @@ class Game:
         if cmd == "set_track" and isinstance(value, int) and 0 <= value < len(self.audio.tracks):
             self.audio.play_track(value)
             self.say(f"Music: {self.audio.track_name}")
+            return True
+        if cmd == "pick" and pid is not None:
+            self.toggle_pick(pid)
             return True
         if cmd in self.PLAYER_COMMANDS and pid in self.players:
             prev, self.selected = self.selected, pid
@@ -461,6 +608,10 @@ class Game:
             "message": self.message if now - self.message_t < 4 else "",
             "fps": round(self.fps), "pose_fps": round(self.pose_fps),
             "in_view": len(self.lobby_people),
+            "locked": self.locked,
+            "lobby": [{"num": sl.num, "picked": sl.picked, "visible": sl.person is not None,
+                       "color": bgr(ui.PLAYER_COLORS[(sl.num - 1) % len(ui.PLAYER_COLORS)])}
+                      for sl in sorted(self.slots.values(), key=lambda x: x.num)],
             "start_in": None if self.start_at is None else max(0.0, round(self.start_at - now, 1)),
             "players": [{"pid": p.pid, "status": p.status, "reason": p.reason,
                          "score": round(float(p.result.score), 2), "visible": p.person is not None,
@@ -491,9 +642,7 @@ class Game:
         h, w = view.shape[:2]
         txt = ui.Text()
         if self.phase == LOBBY:
-            for q in self.lobby_people:
-                draw_skeleton(view, q.kpts * vs, q.conf, ui.WHITE, 2)
-                ui.corners(view, q.box * vs, ui.WHITE, 2)
+            self._draw_lobby(view, txt)
         else:
             for p in self.players.values():
                 self._draw_player(view, txt, p)
@@ -509,10 +658,49 @@ class Game:
         pend = self.pending_review()
         if pend is not None and pend.evidence is not None:
             self._draw_review(view, txt, pend)
+        self._draw_next_keys(view, txt)
         self._draw_toast(view, txt)
         if self.show_help:
             self._draw_help(view, txt)
         return txt.render(view)
+
+    def _draw_lobby(self, img, txt):
+        vs = self._vs
+        mine = {id(s.person) for s in self.slots.values() if s.person is not None}
+        for q in self.lobby_people:                          # watchers / unknown
+            if id(q) in mine and not self.locked:
+                continue
+            if self.locked and any(s.person is q for s in self.slots.values()):
+                continue
+            draw_skeleton(img, q.kpts * vs, q.conf, ui.DIM, 1)
+            ui.corners(img, q.box * vs, ui.DIM, 1, 0.12)
+            x1, y1 = (q.box[:2] * vs).astype(int)
+            txt.add("WATCHER", (x1 + 4, max(self.BANNER_H + 4, y1 + 4)), 16, ui.GREY, "bold")
+        for sl in self.slots.values():
+            box = sl.person.box if sl.person is not None else (sl.last_box if self.locked else None)
+            if box is None:
+                continue
+            x1, y1, x2, y2 = (box * vs).astype(int)
+            colr = ui.PLAYER_COLORS[(sl.num - 1) % len(ui.PLAYER_COLORS)]
+            by = max(self.BANNER_H + 6, y1 - 58)
+            if sl.picked:
+                if sl.person is not None:
+                    draw_skeleton(img, sl.person.kpts * vs, sl.person.conf, colr, 2)
+                ui.corners(img, (x1, y1, x2, y2), colr if sl.person is not None else ui.DIM, 4)
+                ui.bib(img, txt, x1, by, sl.num, colr)
+                tag = "LOCKED" if self.locked else "PLAYING"
+                if sl.person is None:
+                    tag = "NOT SEEN"
+                tw, _ = txt.size(tag, 20, "display")
+                cv2.rectangle(img, (x1 + 58, by + 14), (x1 + 58 + tw + 16, by + 42), ui.INK, -1)
+                txt.add(tag, (x1 + 66 + tw // 2, by + 28), 20, ui.WHITE if sl.person else ui.GREY, "display", "mm")
+            else:
+                draw_skeleton(img, sl.person.kpts * vs, sl.person.conf, ui.GREY, 1)
+                ui.corners(img, (x1, y1, x2, y2), ui.GREY, 2, 0.15)
+                cv2.rectangle(img, (x1, by + 8), (x1 + 44, by + 50), ui.INK, -1)
+                cv2.rectangle(img, (x1, by + 8), (x1 + 44, by + 50), ui.GREY, 2)
+                txt.add(str(sl.num), (x1 + 22, by + 29), 30, ui.WHITE, "display", "mm")
+                txt.add("WATCHER", (x1 + 52, by + 18), 18, ui.GREY, "bold")
 
     def _draw_player(self, img, txt, p):
         vs = self._vs
@@ -560,12 +748,18 @@ class Game:
         now = time.perf_counter()
         blink = int(now * 2) % 2 == 0
         if self.phase == LOBBY:
-            n = len(self.lobby_people)
             if self.start_at is not None:
                 return (f"GET IN POSITION  {max(0, self.start_at - now):.0f}",
                         "Step back until your whole body is in the frame", "amber", blink)
-            return ("LOBBY", f"{n} {'person' if n == 1 else 'people'} in frame  /  S to start",
-                    "amber", blink)
+            n = len(self.picked())
+            if self.locked:
+                return (f"LOCKED IN  {n} PLAYER{'S' if n != 1 else ''}",
+                        "Only these players are judged   /   S start   /   L unlock", "amber", False)
+            w = sum(1 for s in self.slots.values() if not s.picked and s.person is not None)
+            if not self.slots:
+                return "LOBBY", "Waiting for people - full body in frame", "amber", blink
+            return (f"LOBBY  {n} PLAYING  /  {w} WATCHING",
+                    "Number key or click = player / watcher   /   0 all   /   L lock", "amber", blink)
         if self.phase == CALIBRATE:
             left = max(0, self.a.calibrate - self.elapsed())
             return "HOLD STILL", f"Reading the camera and your bodies  {left:0.1f}s", "amber", False
@@ -629,11 +823,49 @@ class Game:
             if self.selected == p.pid:
                 cv2.rectangle(img, (x - 6, y0 + 4), (x + cw - 14, h - 4), ui.YELLOW, 2)
 
+    def next_keys(self):
+        """The few keys that matter right now (shown at the bottom)."""
+        if self.pending_review() is not None:
+            p = self.pending_review()
+            return [("Y", f"P{p.pid} out"), ("N", "let off")]
+        if self.phase == LOBBY:
+            if self.start_at is not None:
+                return []
+            if self.locked:
+                return [("S", "start"), ("L", "unlock")]
+            if self.picked():
+                return [("1-9", "or click: player / watcher"), ("S", "lock & start")]
+            return [("1-9", "or click a person to make them a player"), ("0", "everyone")]
+        if self.phase == GREEN and self.mode == "manual":
+            return [("SPACE", "red light")]
+        if self.phase == RED and self.mode == "manual":
+            return [("SPACE", "green light")]
+        if self.phase in (GREEN, RED):
+            return [("A", f"caller: {self.mode}"), ("SPACE", "override")]
+        if self.phase == OVER:
+            return [("S", "play again, same players"), ("B", "lobby")]
+        return []
+
+    def _draw_next_keys(self, img, txt):
+        keys = self.next_keys()
+        if not keys or self.show_help:
+            return
+        h, w = img.shape[:2]
+        y = h - (self.STRIP_H if self.players else 0) - 48
+        widths = [max(txt.size(k, 20, "display")[0] + 18, 34) + 10 + txt.size(l, 20, "bold")[0] + 26
+                  for k, l in keys]
+        x = (w - sum(widths)) // 2
+        ui.blend_rect(img, (x - 12, y - 6), (x + sum(widths) - 2, y + 38), ui.INK, 0.75)
+        for (k, l), ww in zip(keys, widths):
+            kw = ui.keycap(img, txt, x, y, k, 20)
+            txt.add(l, (x + kw + 10, y + 4), 20, ui.WHITE, "bold")
+            x += ww
+
     def _draw_toast(self, img, txt):
         if not self.message or time.perf_counter() - self.message_t >= 4:
             return
         h, w = img.shape[:2]
-        y = h - (self.STRIP_H if self.players else 0) - 44
+        y = h - (self.STRIP_H if self.players else 0) - 100
         mw, _ = txt.size(self.message, 24, "bold")
         cv2.rectangle(img, (w // 2 - mw // 2 - 18, y - 22), (w // 2 + mw // 2 + 18, y + 22), ui.YELLOW, -1)
         txt.add(self.message, (w // 2, y), 24, ui.INK, "bold", "mm")
@@ -660,9 +892,11 @@ class Game:
         txt.add("LET OFF", (x0 + 170 + kw + 10, yy + 36), 24, ui.WHITE, "display")
 
     HELP = [
-        ("GAME", [("S", "Start / new game"), ("SPACE", "Red / green"), ("A", "Caller: manual, random, smart"),
-                  ("C", "Recalibrate"), ("G", "End game"), ("L", "Back to lobby")]),
-        ("JUDGING", [("Y", "Flag: out"), ("N", "Flag: let off"), ("1-9", "Pick a player"),
+        ("LOBBY", [("1-9", "Player / watcher"), ("0", "All / none"),
+                   ("L", "Lock / unlock"), ("S", "Start game")]),
+        ("GAME", [("SPACE", "Red / green"), ("A", "Who calls red"),
+                  ("C", "Recalibrate"), ("G", "End game"), ("B", "Back to lobby")]),
+        ("JUDGING", [("Y", "Flag: out"), ("N", "Flag: let off"), ("1-9", "Select player"),
                      ("E V F", "Out / revive / safe"), ("[  ]", "Level down / up"), ("R", "Review on / off")]),
         ("SCREEN", [("M", "Next song"), ("W", "Fullscreen"), ("TAB", "Details"), ("D", "Debug view"),
                     ("H", "Hide keys"), ("Q", "Quit")]),
@@ -670,14 +904,14 @@ class Game:
 
     def _draw_help(self, img, txt):
         h, w = img.shape[:2]
-        cw = 1120
+        cw = 1220
         chh = 430 + (78 if self.remote_url else 0)
         x0, y0 = (w - cw) // 2, max(self.BANNER_H + 12, (h - chh) // 2)
         ui.blend_rect(img, (x0, y0), (x0 + cw, y0 + chh), ui.INK, 0.93)
         cv2.rectangle(img, (x0, y0), (x0 + cw, y0 + 6), ui.YELLOW, -1)
         txt.add("OPERATOR KEYS", (x0 + 28, y0 + 22), 34, ui.WHITE, "display")
         txt.add("press H to hide", (x0 + cw - 28, y0 + 34), 18, ui.DIM, "regular", "ra")
-        colw = (cw - 56) // 3
+        colw = (cw - 56) // len(self.HELP)
         for c, (head, rows) in enumerate(self.HELP):
             cx = x0 + 28 + c * colw
             y = y0 + 84
@@ -686,7 +920,7 @@ class Game:
             y += 38
             for key, label in rows:
                 ui.keycap(img, txt, cx, y, key, 20)
-                txt.add(label, (cx + 92, y + 5), 21, ui.WHITE)
+                txt.add(label, (cx + 84, y + 5), 20, ui.WHITE)
                 y += 44
         if self.remote_url:
             yb = y0 + chh - 74
